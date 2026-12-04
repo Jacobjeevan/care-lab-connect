@@ -1,0 +1,15 @@
+.demo/
+.venv/
+.env
+*.sqlite*
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+dist/
+artifacts/
+*.egg-info/
+*.log
+build/

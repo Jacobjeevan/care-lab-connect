@@ -1,0 +1,7 @@
+{
+  "provenance": "Hand-constructed for the synthetic instrument contract in this repository, directly from the documented field layout. Printable JSON escape notation contains exact ASCII wire bytes.",
+  "query": "\u000bMSH|^~\\&|CBC|LAB|CARE|LAB|20260415115159+0530||QBP^Q11|CTX-02|P|2.5.1|||NE|AL\rQPD|LC-WORK|TAG-04|LC-00031\r\u001c\r",
+  "result": "\u000bMSH|^~\\&|CBC|LAB|CARE|LAB|20260415115230+0530||ORU^R01|MSG-031|P|2.5.1|||AL|NE\rSPM|1|LC-00031||EDTA|||||||P\rOBR|1|work-31^2|RUN-55\rOBX|1|SN|WBC||<^0.30|10*3/uL|4.0-11.0|LL|||F|||20260415115230+0530\rOBX|2|NM|HGB||9.400|g/dL|12-16|L|||P|||20260415115230\r\u001c\r",
+  "ack": "\u000bMSH|^~\\&|CBC|LAB|CARE|LAB|20260415115159+0530||ORL^O22|REPLY-01|P|2.5.1|||NE|NE\rMSA|AA|work-31.2\r\u001c\r",
+  "push_body": "SPM|1|LC-00031||EDTA\rZWO|work-31|2|WBC|EDTA\rZWO|work-31|2|HGB|EDTA\r"
+}

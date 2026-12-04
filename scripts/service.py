@@ -1,0 +1,100 @@
+"""Manage only processes started by this checkout. Intended for Linux demo hosts."""
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+state = Path(os.environ["LC_STATE"])
+root = Path(os.environ["LC_ROOT"])
+care = Path(os.environ["CARE_SRC"])
+commands = {
+    "terminology": [sys.executable, "-m", "deploy.demo.terminology"],
+    "api": [
+        sys.executable,
+        "-m",
+        "gunicorn",
+        "config.wsgi:application",
+        "--bind",
+        "127.0.0.1:9000",
+        "--workers",
+        "2",
+        "--threads",
+        "3",
+        "--timeout",
+        "40",
+    ],
+    "worker": [
+        sys.executable,
+        "-m",
+        "celery",
+        "-A",
+        "config",
+        "worker",
+        "-B",
+        "--pool=solo",
+        "--loglevel=WARNING",
+        "--without-gossip",
+        "--without-mingle",
+        "--schedule",
+        str(state / "beat.db"),
+    ],
+    "ui": ["bash", str(root / "frontend/serve-host.sh")],
+}
+
+
+def owned(pid):
+    try:
+        entries = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        return (
+            os.fsencode("LC_DEMO_OWNER=" + str(root)) in entries
+            and os.getpgid(pid) == pid
+        )
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return False
+
+
+def manage(action, name):
+    pidfile = state / f"{name}.pid"
+    pid = int(pidfile.read_text()) if pidfile.is_file() else 0
+    running = bool(pid and owned(pid))
+    if action == "status":
+        print(json.dumps({"service": name, "running": running}))
+        return
+    if action == "stop":
+        if running:
+            os.killpg(pid, signal.SIGTERM)
+            for _ in range(120):
+                if not owned(pid):
+                    break
+                time.sleep(0.1)
+            else:
+                raise SystemExit(f"{name} did not stop")
+        pidfile.unlink(missing_ok=True)
+    elif not running:
+        with (state / f"{name}.log").open("ab") as log:
+            proc = subprocess.Popen(
+                commands[name],
+                cwd=root,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            )
+            pidfile.write_text(str(proc.pid))
+            time.sleep(0.35)
+            if proc.poll() is not None:
+                raise SystemExit(f"{name} exited; inspect .demo/{name}.log")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("start", "stop", "status"))
+    parser.add_argument("names", nargs="+", choices=commands)
+    args = parser.parse_args()
+    for name in args.names:
+        manage(args.action, name)

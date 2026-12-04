@@ -1,0 +1,14 @@
+{
+  "status": "pass",
+  "mode": "report-review",
+  "chromium": "156.0.8078.79",
+  "events": [
+    "Signed in with a facility-scoped CARE user through the staff login form",
+    "Opened federated Lab Connect from CARE facility navigation and fetched the scoped dashboard",
+    "Opened the gateway setup and commissioning controls",
+    "Opened facility assay mapping approvals",
+    "Approved a synthetic short barcode and verified it resolved to the original tube",
+    "Verified the assigned CBC run retained its source haemoglobin value and unit",
+    "Followed assigned work to its native CARE diagnostic report and verified preliminary status"
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "id": "chem-astm-v1",
+  "revision": 1,
+  "model": "OHC Reference Chemistry",
+  "firmware": "sim-1.0",
+  "source": "docs/profiles.md",
+  "source_timezone": "+05:30",
+  "driver": "lc-astm-serial",
+  "transport": "serial-astm",
+  "device_roles": [
+    "serial-sender"
+  ],
+  "capabilities": {
+    "results": {
+      "supported": true,
+      "evidence": "simulated"
+    },
+    "query": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "push": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "cancel": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "update": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "corrections": {
+      "supported": true,
+      "evidence": "simulated"
+    }
+  },
+  "identity": {
+    "sample": "O.3",
+    "run": "O.4",
+    "message": "H.3",
+    "delivery": "unsupported"
+  },
+  "timing_ms": {
+    "frame": 5000,
+    "query": 5000,
+    "acceptance": 5000
+  },
+  "wire": {
+    "envelope": "ENQ numbered STX ETB/ETX frames EOT; 9600 8N1",
+    "messages": [
+      "H O R+ L"
+    ],
+    "ack": "ENQ ACK; durable ACK per frame; NAK retry",
+    "checksum": "sum mod 256 uppercase hex",
+    "retries": 3,
+    "max_frame_data": 240,
+    "max_message_bytes": 1048576
+  },
+  "assays": [
+    {
+      "code": "GLU",
+      "unit": "mg/dL",
+      "specimen": "SERUM",
+      "flags": [
+        "N",
+        "L",
+        "H",
+        "LL",
+        "HH"
+      ]
+    },
+    {
+      "code": "CREA",
+      "unit": "mg/dL",
+      "specimen": "SERUM",
+      "flags": [
+        "N",
+        "L",
+        "H",
+        "LL",
+        "HH"
+      ]
+    }
+  ],
+  "orders": {
+    "dispatch": "unsupported",
+    "duplicate": "repeated queries retain work identity; uncertain push held",
+    "amendment": "reconcile after send",
+    "cancellation": "suppress before send; reconcile after send",
+    "correction": "C status creates review case"
+  }
+}

@@ -1,0 +1,22 @@
+[Unit]
+Description=CARE Lab Connect instrument gateway
+After=network.target
+
+[Service]
+User=care-labconnect
+Group=care-labconnect
+SupplementaryGroups=dialout
+ExecStart=/usr/local/libexec/labconnect-agent run -config /etc/care-labconnect/agent.json
+Restart=on-failure
+RestartSec=3
+UMask=0077
+StateDirectory=care-labconnect
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+{
+  "provenance": "Manually written reference transcript. Checksums D2 and DE sum ASCII frame number through ETB or ETX inclusive. Frames split after the order record.",
+  "frame1": "\u00021H|\\^&|CH-031\rO|1|LC-00031|RUN-55|SERUM|P\r\u0017D2\r\n",
+  "frame2": "\u00022R|1|^^^GLU|104.00|mg/dL|70-110|N|F|20260415115230|NM\rL|1|N\r\u0003DE\r\n"
+}

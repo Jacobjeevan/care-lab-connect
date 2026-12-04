@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ohc:lab-connect:v1:facility-commissioning",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "facility_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "gateway_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "device": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "profile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "mode": {
+      "enum": [
+        "query",
+        "push",
+        "results"
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "query",
+          "push",
+          "results"
+        ]
+      }
+    },
+    "connection": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "transport": {
+              "const": "mllp"
+            },
+            "listen": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "peer_ip": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "push_address": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "transport",
+            "listen",
+            "peer_ip"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "transport": {
+              "const": "astm-serial"
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "baud": {
+              "const": 9600
+            }
+          },
+          "required": [
+            "transport",
+            "port",
+            "baud"
+          ]
+        }
+      ]
+    },
+    "order_mappings": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "specimen_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "coding_system": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "source_code",
+          "definition_id",
+          "method",
+          "unit",
+          "specimen_type",
+          "coding_system",
+          "expected_version"
+        ]
+      }
+    },
+    "result_mappings": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "specimen_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "coding_system": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "source_code",
+          "definition_id",
+          "method",
+          "unit",
+          "specimen_type",
+          "coding_system",
+          "expected_version"
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "facility_id",
+    "gateway_id",
+    "device",
+    "profile",
+    "mode",
+    "capabilities",
+    "connection",
+    "order_mappings",
+    "result_mappings"
+  ]
+}

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "care-labconnect"
+version = "0.1.0"
+description = "Facility-scoped instrument connectivity for CARE laboratories"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = ["Django==6.0", "djangorestframework==3.16.1", "jsonschema==4.25.1", "celery==5.6.0", "requests==2.33.0"]
+
+[tool.setuptools.packages.find]
+include = ["labconnect*", "profiles*"]
+
+[tool.setuptools.package-data]
+profiles = ["*.json", "sites/*.json"]
+
+[tool.ruff]
+target-version = "py313"
+extend-exclude = [".demo", "frontend", "build", "dist", "**/migrations"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

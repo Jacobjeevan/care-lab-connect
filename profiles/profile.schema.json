@@ -1,0 +1,376 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ohc:lab-connect:v1:profile",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+-v[1-9][0-9]*$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "firmware": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_timezone": {
+      "const": "+05:30"
+    },
+    "driver": {
+      "enum": [
+        "lc-hl7-2.5.1",
+        "lc-astm-serial"
+      ]
+    },
+    "transport": {
+      "enum": [
+        "tcp-mllp",
+        "serial-astm"
+      ]
+    },
+    "device_roles": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "tcp-client",
+          "tcp-server",
+          "serial-sender"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        },
+        "push": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        },
+        "cancel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        },
+        "corrections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "draft",
+                "simulated",
+                "bench-verified"
+              ]
+            }
+          },
+          "required": [
+            "supported",
+            "evidence"
+          ]
+        }
+      },
+      "required": [
+        "results",
+        "query",
+        "push",
+        "cancel",
+        "update",
+        "corrections"
+      ]
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sample": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "delivery": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sample",
+        "run",
+        "message",
+        "delivery"
+      ]
+    },
+    "timing_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "query": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "acceptance": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "frame",
+        "query",
+        "acceptance"
+      ]
+    },
+    "wire": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "envelope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ack": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checksum": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_frame_data": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_message_bytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "envelope",
+        "messages",
+        "ack",
+        "checksum",
+        "retries",
+        "max_frame_data",
+        "max_message_bytes"
+      ]
+    },
+    "assays": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "specimen": {
+            "type": "string",
+            "minLength": 1
+          },
+          "flags": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "code",
+          "unit",
+          "specimen",
+          "flags"
+        ]
+      }
+    },
+    "orders": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dispatch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "duplicate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "amendment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cancellation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "correction": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "dispatch",
+        "duplicate",
+        "amendment",
+        "cancellation",
+        "correction"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "revision",
+    "model",
+    "firmware",
+    "source",
+    "source_timezone",
+    "driver",
+    "transport",
+    "device_roles",
+    "capabilities",
+    "identity",
+    "timing_ms",
+    "wire",
+    "assays",
+    "orders"
+  ]
+}

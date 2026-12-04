@@ -1,0 +1,112 @@
+{
+  "id": "cbc-hl7-v1",
+  "revision": 1,
+  "model": "OHC Reference CBC",
+  "firmware": "sim-1.0",
+  "source": "docs/profiles.md",
+  "source_timezone": "+05:30",
+  "driver": "lc-hl7-2.5.1",
+  "transport": "tcp-mllp",
+  "device_roles": [
+    "tcp-client",
+    "tcp-server"
+  ],
+  "capabilities": {
+    "results": {
+      "supported": true,
+      "evidence": "simulated"
+    },
+    "query": {
+      "supported": true,
+      "evidence": "simulated"
+    },
+    "push": {
+      "supported": true,
+      "evidence": "simulated"
+    },
+    "cancel": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "update": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "corrections": {
+      "supported": true,
+      "evidence": "simulated"
+    }
+  },
+  "identity": {
+    "sample": "SPM-2",
+    "run": "OBR-3",
+    "message": "MSH-10",
+    "delivery": "MSH-10"
+  },
+  "timing_ms": {
+    "frame": 5000,
+    "query": 5000,
+    "acceptance": 5000
+  },
+  "wire": {
+    "envelope": "MLLP",
+    "messages": [
+      "ORU^R01",
+      "ACK^R01",
+      "QBP^Q11",
+      "RSP^K11",
+      "OML^O21",
+      "ORL^O22"
+    ],
+    "ack": "ORU commit AL/NE; push application NE/AL",
+    "checksum": "none",
+    "retries": 0,
+    "max_frame_data": 1048576,
+    "max_message_bytes": 1048576
+  },
+  "assays": [
+    {
+      "code": "WBC",
+      "unit": "10*3/uL",
+      "specimen": "EDTA",
+      "flags": [
+        "N",
+        "L",
+        "H",
+        "LL",
+        "HH"
+      ]
+    },
+    {
+      "code": "HGB",
+      "unit": "g/dL",
+      "specimen": "EDTA",
+      "flags": [
+        "N",
+        "L",
+        "H",
+        "LL",
+        "HH"
+      ]
+    },
+    {
+      "code": "PLT",
+      "unit": "10*3/uL",
+      "specimen": "EDTA",
+      "flags": [
+        "N",
+        "L",
+        "H",
+        "LL",
+        "HH"
+      ]
+    }
+  ],
+  "orders": {
+    "dispatch": "query and single-assignment push",
+    "duplicate": "repeated queries retain work identity; uncertain push held",
+    "amendment": "reconcile after send",
+    "cancellation": "suppress before send; reconcile after send",
+    "correction": "C status creates review case"
+  }
+}

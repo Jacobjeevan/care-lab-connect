@@ -1,0 +1,66 @@
+# Reference instrument profiles, revision 1
+
+OHC owns the two local wire contracts below. Both are synthetic, ASCII-only instrument interfaces. The model and firmware names refer to the included open-source simulator. No manufacturer implementation guide, analyzer firmware, IHE Connectathon result or CLSI conformance result was supplied. The public IHE LAW overview informed workflow terminology. The local contracts define the exact implemented wire subset. Both reference peers and all synthetic samples were authored independently of gateway device plugins. [IHE Laboratory Analytical Workflow](https://wiki.ihe.net/index.php/Laboratory_Analytical_Workflow_Profile) · [HL7 v2.5.1](https://www.hl7.eu/HL7v2x/v251/std251/hl7.html) · [CLSI LIS01](https://clsi.org/shop/standards/lis01/) · [CLSI LIS02](https://clsi.org/shop/standards/lis02/)
+
+| Model and firmware | Transport | Results | Barcode query | Push | Cancel/update after send | Corrections |
+|---|---|---|---|---|---|---|
+| OHC Reference CBC sim-1.0, cbc-hl7-v1 | MLLP over TCP | ORU^R01, durable commit | QBP^Q11 / RSP^K11 | OML^O21 / ORL^O22 | Operator reconciliation | C status, linked review |
+| OHC Reference Chemistry sim-1.0, chem-astm-v1 | Serial, 9600 8N1 | Numbered ENQ session | Unsupported | Unsupported | Unsupported | C status, linked review |
+
+Capabilities marked `simulated` in the profiles describe the source of model evidence. Actual cross-boundary execution is recorded in [verification.md](verification.md). Neither binding provides hardware evidence. Enable a physical model only for the directions its lab lead signs off. [Bench sign-off](bench-signoff.md)
+
+## CBC
+
+The analyzer is a TCP client for results and queries and a TCP server for push. One VT, ASCII records each ending CR, FS and CR form one message. Maximum complete wire size is 1 MiB. Wait at most five seconds per response. Use one control ID per message, stable across a retransmission. MSH-1 is the pipe delimiter and MSH-2 is the literal `^~\&`. MSH-7 holds local instrument time. MSH-9, MSH-10, MSH-11 and MSH-12 hold the message type, control ID, P and 2.5.1 respectively. Both MSH-15 and MSH-16 are present. MSH-13 and MSH-14 are empty. Synthetic peers exchange printable ASCII identifiers (1–96 characters, letters, digits, hyphen, dot, underscore, slash, colon). Escaped or repeated result values are outside this dialect. No patient name, DOB or demographic identifiers are required.
+
+| Message | Records after MSH | Commit/application mode |
+|---|---|---|
+| ORU^R01 | SPM, OBR, one or more OBX | AL/NE |
+| ACK^R01 | MSA containing CA, CE or CR and the original MSH-10 | Commit, after durable custody. No second application ACK |
+| QBP^Q11 | QPD-1 = LC-WORK, QPD-2 = query ID, QPD-3 = exact accession or approved alias | NE/AL |
+| RSP^K11 | MSA, QAK, optional ERR, then zero or more ZWO | NE/NE |
+| OML^O21 | SPM and one or more ZWO for a single assignment, revision and tube | NE/AL |
+| ORL^O22 | MSA-1 = AA / AE / AR and MSA-2 = original OML MSH-10 | NE/NE |
+
+For inbound results, SPM-2 is the exact specimen accession, SPM-4 is EDTA and SPM-11 is P (patient), Q (control) or C (calibrator). OBR-3 is a stable run identity assigned by the analyzer. Optional OBR-2 echoes the work ID and integer revision joined with a caret. The server must hold ambiguous results when the analyzer omits that echo. Distinct runs can have identical values. An analyzer retransmits the exact message using its original MSH-10. Reuse with altered content requires review.
+
+Each OBX has sequential OBX-1, OBX-2 value type, OBX-3 local assay code, OBX-5 value, OBX-6 literal unit, OBX-7 reference range, OBX-8 flags, OBX-11 P/F/C source status, OBX-14 observation time. Numeric NM carries a signed decimal with its original scale. SN represents a comparator and numeric literal such as `<^0.30`. ST carries text. CWE carries the original coded literal. An empty value is missing. Omitted times remain empty. Timestamps have seconds precision and an optional signed HHMM offset. For these reference models only, a missing offset uses UTC+05:30. Unknown result codes and units remain visible for mapping review. Order codes must belong to the profile.
+
+Each order row is `ZWO|work_id|revision|assay_code|specimen_type`. Query replies can include rows from several assignments. MSA-2 echoes the query message ID and QAK-1 echoes QPD-2. Work is permitted only for AA/OK. Unknown and ineligible accessions return AA/NF without order rows or patient details. An unavailable server returns AE/AE with `ERR|||207^UNAVAILABLE` or, if the exchange cannot finish, closes the connection by the profile deadline. Retry the barcode query when service returns. Never use a previous query reply offline. A push includes `SPM|1|accession||EDTA` and control ID `work_id.revision`. AA records device acceptance. AR or AE records rejection. Missing or uncorrelated responses leave the send uncertain. No wire cancellation, status query or safe automatic push retransmission is qualified.
+
+## Chemistry
+
+Use eight data bits, one stop bit, no parity and no flow control. A sender initiates with ENQ (05 hex). The receiver acknowledges with ACK (06). The first frame is numbered 1. Increment modulo 8. A frame is STX (02), one ASCII sequence digit, 1–240 ASCII data bytes, ETB (17, continuation) or ETX (03, final), two uppercase hex checksum digits, CR, LF. The checksum is the low eight bits of the sum of all octets from the sequence digit through the terminator, inclusive. A frame can split a record. After ACK of the final frame, the sender writes EOT (04). The receiver processes a session only after EOT and a valid ETX. It durably accepts each valid frame before ACK, acknowledges an exact repeat of the preceding frame and NAKs a corrupt or out-of-order frame. Allow five seconds per response and at most three retransmissions of a block. Restart an abandoned session with ENQ. No clinical result can be inferred from an incomplete session. The envelope has a 1 MiB maximum.
+
+The local layout below uses one-based field numbers counting the record type as field 1. Data records end in CR. Square brackets designate the optional work reference. Field separators are literal pipes.
+
+```text
+H|\^&|message_id
+O|1|accession|run_id|SERUM|P[|work_id^revision]
+R|1|^^^GLU|104.00|mg/dL|70-110|N|F|20260415115230|NM
+L|1|N
+```
+
+There must be exactly one header, order and terminator, and at least one R. Order field 6 uses the same P/Q/C roles as CBC. Analyte sequence numbers start at 1. R fields 3–10 are the local code prefixed by three carets, source value, unit, reference range, flags, P/F/C status, instrument time and value type. Decimal, comparator, missing, qualitative and timezone rules match the CBC dialect. Duplicate codes in one run fragment require review. A late fragment uses the same run identity, a fresh message identity, and distinct source evidence.
+
+## Authoring and qualifying a profile
+
+1. Obtain an authorized host specification and record its edition, supported firmware, device role, directions, message identity and run identity. Record how QC, calibrators, blanks, repeats and corrections are distinguished. Verify that the site is allowed to retain any example transcripts.
+2. Begin with a new immutable profile ID and integer revision. The Draft 2020-12 schema requires transport roles, direction-specific capability evidence, wire rules, timeouts, identity fields, assay codes, units, specimen codes, flags and order-change semantics. Keep firmware, revision and directions attached to every receipt and assignment. New behaviour requires a distinct revision. [Schema](../profiles/profile.schema.json) · [CBC profile](../profiles/cbc-hl7-v1.json) · [Chemistry profile](../profiles/chem-astm-v1.json)
+3. Select a reviewed Python driver for the declared layout. The existing drivers have fixed record layouts. A new layout or envelope needs a new reviewed driver and peer fixtures. Restrict ordinary setup to declarative catalogs and approved site mappings. Test identifiers, missing values, mixed units, clock offsets, unexpected specimens, no-work and unavailable replies, corruption, fragmentation, frame duplication, name collisions, conflicting run identities and transport loss. Include an independently authored transcript with provenance. [Drivers](../labconnect/protocol) · [Vectors](../tests/protocol/vectors)
+4. Bind the instrument to its connection identity and release profile. Reuse the same profile across sites. `profiles/sites/` contains two synthetic, portable site manifests validated by `validate_site`. They bind distinct facility, gateway and definition UUIDs and carry effective-version preconditions for independent order and result approvals. Clinical approval belongs to the facility. The source code systems for these profiles are `urn:ohc:lab-connect:cbc-hl7-v1` and `urn:ohc:lab-connect:chem-astm-v1`. The mapping method is the CARE observation definition’s exact method code, or the empty string if its method is unspecified. Unit strings are UCUM literals. [Site schema](../profiles/site.schema.json) · [East site](../profiles/sites/demo-east.json) · [West site](../profiles/sites/demo-west.json)
+5. Run `python -m unittest discover -s tests/protocol -v`, then the full acceptance command, then the bench sign-off for the actual instrument. Keep field and simulator evidence separately by model, release and direction. For changes, suspend affected devices, stage the new revision, compare results against independent source printouts, approve the new mappings and retain prior versions for historic reads.
+
+The simulator takes a host and port or a serial TTY. It does not import the server parser or order renderer. In the isolated synthetic demo, run `python -m simulators.reference --help` for available exchanges. With a running CBC agent listener, `python -m simulators.reference query --port 24001 --accession DEMO-001` issues the native query. Use the accession, host and port reported by the seed and gateway setup.
+
+## Onboard the same revision at another facility
+
+Use a current CARE access token for each action. The CLI prompts without echo or reads a token from a user-protected file passed with `--token-file`. Credentials belong to the authenticated operator. CARE applies its normal facility management, commissioning, and mapping-approval permissions to each operation.
+
+1. In a second CARE facility, create active observation definitions and an activity definition that orders them. Enroll a gateway in that facility. Copy `profiles/sites/demo-west.json`. Replace the example facility and gateway UUIDs, local device connection, source mappings and target definition UUIDs. Put 0 in `expected_version` for a new mapping or use the currently approved revision for a change.
+2. Review the manifest and run `python -m labconnect.site_config check west.json`. Run `python -m labconnect.site_config bind west.json --care "$CARE_ORIGIN"`. The command creates a draft instrument bound to the selected gateway and profile revision. Repeating it verifies an existing matching binding.
+3. Scan a designated test accession and run the test on the device. Select its receipt in the facility dashboard. After checking the physical connection and the source printout, record the observed test using `python -m labconnect.site_config commission west.json --care "$CARE_ORIGIN" --barcode "$COMMISSION_BARCODE" --receipt-id "$RECEIPT_ID" --connection-checked`.
+4. Have the laboratory approver check each source code, unit, specimen, method, destination definition and effective version. Run `python -m labconnect.site_config approve-result west.json --care "$CARE_ORIGIN"`. If the device supports orders, approve that direction separately with `approve-order`. Each approval is independently durable and audit-linked to the current operator. A replay after interruption returns the same mapping revision. HTTP 409 means a competing change requires a new review.
+5. For a synthetic site, run `python -m labconnect.site_config activate-simulation west.json --care "$CARE_ORIGIN"`. CARE checks the observed commissioning receipt and both sets of approvals. For a field-qualified model, record the direction-specific bench evidence in the operator interface. Complete an observed order, result and source printout comparison at the new facility.
+
+With the isolated CARE demo stack running, `python -m tests.acceptance.site_config` exercises the CLI in a fresh facility, creates an independent agent, receives a native commissioning run, tests replay and rejected stale mapping approvals, and queries the order over TCP. The run writes [second-site.json](../evidence/second-site.json).
