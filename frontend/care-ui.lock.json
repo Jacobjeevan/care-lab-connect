@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/ohcnetwork/careui",
+  "revision": "f06d245b42dd5c58839dfeb0f2def2e7e40715a0",
+  "theme_sha256": "799acfb64f783a263b4607cc0f0f1377c19b7786256388ca8cf4919f682278cf",
+  "registry_source_sha256": {
+    "alert": "97357bc8e4b282a1cef6c1df310e6066edd7b06dd357e1fef18e58a6340682c2",
+    "alert-dialog": "700152b94ec9d07e0b39182439deef751cfd3dab7c6ae7aa6044fce33e9dbf4b",
+    "badge": "97d978747c838b6e2fdaeef77707f2e7bd8b1df4908e9ca8890ba5d93922efda",
+    "button": "1a2c1dd85667501722c960b2a7317d4e8eaa0cc6c9c8f06ed07b248f395f4619",
+    "card": "a1e383f523901b6e1b2a49c71e87a8f8353c7e8b07cc448640c4ec6ccddcbd5e",
+    "checkbox": "9e056ff28100d7b98fdbb2dc6d046adba25b3dfe42e4360b252ffb626f4834f7",
+    "dialog": "60072532d3240a6c3b6a6218e47c20a8a573b2e77be8a0e95b8cca388c7b9fd2",
+    "field": "bb183994fd4a1af996718f6e15af91192ccd017b3719ebc4e4d8de0a4efb4b2b",
+    "input": "b51a69bd05c838a1fceec65fcb8dd9e1fe5ab9d4da1ae530ac420dbeeac1776d",
+    "label": "b3564255745d2d1aebd5575e33c766730d8a38ecd53392fa0d759a3e212751a6",
+    "native-select": "b8347e10dea2825d2b969a0786afc3f4e7455ab748bd5a9b3d1753d428dc272f",
+    "separator": "e5168aff464c795a60e9b58fc64c282eda894011b28c27ca8e92fa54a2fe53e0",
+    "table": "1da8d60f1cfc21bade51386826cf6340ac90e9ca83398171a91e3b1f8311a8d7",
+    "tabs": "62c7798211be8dbf95c4f225e31fc333d6ad8415f5d45f0f032e92acb24916ce",
+    "textarea": "099f63ab8f4f60c8d0ee59d9c11717302c0e8bd2af8bd09b90d036e6607892ff",
+    "typography": "3f9ab80c40bed35967f334324fef83573fbbe6fc6f7ed9605083fe83d6e61d36",
+    "use-auto-space": "49fc29b27f3a8a7255d49ae2ea5ee2da1739008644dfc6eba0e2f55e551ecad0"
+  }
+}

@@ -1,4 +1,19 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { CircleAlert, ScanBarcode } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Field,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+} from "./care-ui";
 import { careRequest, facilityPath, type Action, type Dashboard } from "./api";
 
 interface Tube {
@@ -13,15 +28,21 @@ interface Order {
   activity_definition?: { slug: string } | null;
 }
 
-export function TubeRoutes({
-  facility,
-  data,
-  act,
-}: {
+interface RouteProps {
   facility: string;
   data: Dashboard;
   act: Action;
-}) {
+}
+
+export function TubeRoutes(props: RouteProps) {
+  if (!props.data.permissions.approve) return null;
+  return <FacilityTubeRoutes key={props.facility} {...props} />;
+}
+
+function FacilityTubeRoutes({ facility, data, act }: RouteProps) {
+  const id = useId();
+  const request = useRef<AbortController | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [accession, setAccession] = useState("");
   const [tube, setTube] = useState<Tube>();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -38,10 +59,13 @@ export function TubeRoutes({
     setOrders([]);
     setOrderId("");
     setLoading(true);
+    request.current?.abort();
+    request.current = new AbortController();
+    const { signal } = request.current;
     try {
       const found = await careRequest<Tube>(
         facilityPath(facility, "clinical/tube/"),
-        { method: "POST", body: JSON.stringify({ accession }) },
+        { method: "POST", body: JSON.stringify({ accession }), signal },
       );
       const params = new URLSearchParams({
         encounter: found.encounter_id,
@@ -50,7 +74,9 @@ export function TubeRoutes({
       });
       const result = await careRequest<{ results: Order[] }>(
         api + "?" + params,
+        { signal },
       );
+      if (signal.aborted) return;
       setTube(found);
       setOrders(result.results);
       setOrderId(
@@ -59,13 +85,15 @@ export function TubeRoutes({
           : "",
       );
     } catch (e) {
+      if (signal.aborted) return;
       setLookupError(
         e instanceof Error ? e.message : "Unable to look up this specimen.",
       );
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
+  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     setAssays([]);
     if (!orderId) return;
@@ -91,140 +119,203 @@ export function TubeRoutes({
     });
     return () => controller.abort();
   }, [api, facility, orderId]);
-  if (!data.permissions.approve) return null;
   return (
-    <section className="lc-panel">
-      <div className="lc-panel-head">
-        <h2>Tube routing</h2>
-      </div>
-      <form className="lc-inline" onSubmit={lookup}>
-        <label>
-          Scan CARE tube
-          <input
-            required
-            autoComplete="off"
-            value={accession}
-            onChange={(e) => {
-              setTube(undefined);
-              setAccession(e.target.value);
-            }}
-            disabled={loading}
-          />
-        </label>
-        <button className="lc-btn" disabled={loading}>
-          Look up tube
-        </button>
-      </form>
-      {lookupError && (
-        <p role="alert" className="lc-alert">
-          {lookupError}
-        </p>
-      )}
-      {tube && (
-        <form
-          className="lc-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            const body =
-              operation === "aliases"
-                ? { alias: f.get("alias") }
-                : operation === "routes"
-                  ? {
-                      service_request_id: orderId,
-                      definition_id: f.get("definition_id"),
-                      device_id: f.get("device_id"),
-                    }
-                  : { service_request_id: orderId };
-            await act(
-              `clinical/${operation}/`,
-              { specimen_id: tube.specimen_id, ...body },
-              "Tube assignment saved.",
-            );
-          }}
-        >
-          <p className="lc-full">
-            Scanned accession <b>{tube.accession}</b>
-          </p>
-          <label>
-            Action
-            <select
-              aria-label="Tube action"
-              value={operation}
-              onChange={(e) => setOperation(e.target.value)}
-            >
-              <option value="routes">Route an ordered assay</option>
-              <option value="tube-links">Associate another order</option>
-              <option value="aliases">Approve short barcode</option>
-            </select>
-          </label>
-          {operation === "aliases" ? (
-            <label>
-              Short barcode
-              <input
-                name="alias"
+    <section aria-labelledby={id + "-title"}>
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>
+            <h2 id={id + "-title"}>Tube routing</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={lookup}
+            aria-busy={loading}
+          >
+            <Field className="min-w-0 flex-1">
+              <FieldLabel htmlFor={id + "-accession"}>
+                Scan CARE tube
+              </FieldLabel>
+              <Input
+                id={id + "-accession"}
                 required
-                pattern="[A-Za-z0-9._\u002d]{1,64}"
-                maxLength={64}
+                autoComplete="off"
+                value={accession}
+                maxLength={255}
+                onChange={(e) => {
+                  setTube(undefined);
+                  setOrderId("");
+                  setLookupError("");
+                  setAccession(e.target.value);
+                }}
+                disabled={loading}
               />
-            </label>
-          ) : (
-            <label>
-              Order in this encounter
-              <select
-                value={orderId}
-                onChange={(e) => setOrderId(e.target.value)}
-                required
-              >
-                <option value="">Choose order</option>
-                {orders.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.title} · {o.id.slice(-8)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </Field>
+            <Button variant="outline" type="submit" disabled={loading}>
+              <ScanBarcode aria-hidden="true" /> Look up tube
+            </Button>
+          </form>
+          {lookupError && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription>{lookupError}</AlertDescription>
+            </Alert>
           )}
-          {operation === "routes" && (
-            <>
-              <label>
-                Ordered assay
-                <select required name="definition_id" key={orderId}>
-                  <option value="">Choose assay</option>
-                  {assays.map((d) => (
-                    <option value={d.id} key={d.id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Destination instrument
-                <select required name="device_id">
-                  <option value="">Choose instrument</option>
-                  {data.devices
-                    .filter((d) => !d.paused && d.status !== "draft")
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </>
+          {tube && (
+            <form
+              className="space-y-4 border-t pt-4"
+              aria-busy={submitting}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (submitting) return;
+                const f = new FormData(e.currentTarget);
+                const body =
+                  operation === "aliases"
+                    ? { alias: f.get("alias") }
+                    : operation === "routes"
+                      ? {
+                          service_request_id: orderId,
+                          definition_id: f.get("definition_id"),
+                          device_id: f.get("device_id"),
+                        }
+                      : { service_request_id: orderId };
+                setSubmitting(true);
+                try {
+                  await act(
+                    `clinical/${operation}/`,
+                    { specimen_id: tube.specimen_id, ...body },
+                    "Tube assignment saved.",
+                  );
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+            >
+              <p role="status" className="text-sm text-muted-foreground">
+                Scanned accession{" "}
+                <strong className="break-all text-foreground">
+                  {tube.accession}
+                </strong>
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor={id + "-operation"}>
+                    Tube action
+                  </FieldLabel>
+                  <NativeSelect
+                    className="w-full"
+                    id={id + "-operation"}
+                    value={operation}
+                    onChange={(e) => setOperation(e.target.value)}
+                  >
+                    <NativeSelectOption value="routes">
+                      Route an ordered assay
+                    </NativeSelectOption>
+                    <NativeSelectOption value="tube-links">
+                      Associate another order
+                    </NativeSelectOption>
+                    <NativeSelectOption value="aliases">
+                      Approve short barcode
+                    </NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+                {operation === "aliases" ? (
+                  <Field>
+                    <FieldLabel htmlFor={id + "-alias"}>
+                      Short barcode
+                    </FieldLabel>
+                    <Input
+                      id={id + "-alias"}
+                      name="alias"
+                      required
+                      pattern={"[A-Za-z0-9._\\-]{1,64}"}
+                      maxLength={64}
+                    />
+                  </Field>
+                ) : (
+                  <Field>
+                    <FieldLabel htmlFor={id + "-order"}>
+                      Order in this encounter
+                    </FieldLabel>
+                    <NativeSelect
+                      className="w-full"
+                      id={id + "-order"}
+                      value={orderId}
+                      onChange={(e) => setOrderId(e.target.value)}
+                      required
+                    >
+                      <NativeSelectOption value="">
+                        Choose order
+                      </NativeSelectOption>
+                      {orders.map((o) => (
+                        <NativeSelectOption key={o.id} value={o.id}>
+                          {o.title} · {o.id.slice(-8)}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                )}
+                {operation === "routes" && (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor={id + "-definition"}>
+                        Ordered assay
+                      </FieldLabel>
+                      <NativeSelect
+                        className="w-full"
+                        id={id + "-definition"}
+                        required
+                        name="definition_id"
+                        key={orderId}
+                      >
+                        <NativeSelectOption value="">
+                          Choose assay
+                        </NativeSelectOption>
+                        {assays.map((d) => (
+                          <NativeSelectOption value={d.id} key={d.id}>
+                            {d.title}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={id + "-instrument"}>
+                        Destination instrument
+                      </FieldLabel>
+                      <NativeSelect
+                        className="w-full"
+                        id={id + "-instrument"}
+                        required
+                        name="device_id"
+                      >
+                        <NativeSelectOption value="">
+                          Choose instrument
+                        </NativeSelectOption>
+                        {data.devices
+                          .filter((d) => !d.paused && d.status !== "draft")
+                          .map((d) => (
+                            <NativeSelectOption key={d.id} value={d.id}>
+                              {d.name}
+                            </NativeSelectOption>
+                          ))}
+                      </NativeSelect>
+                    </Field>
+                  </>
+                )}
+              </div>
+              <Button type="submit" disabled={submitting}>
+                Approve{" "}
+                {operation === "aliases"
+                  ? "short barcode"
+                  : operation === "routes"
+                    ? "route"
+                    : "tube association"}
+              </Button>
+            </form>
           )}
-          <div className="lc-full">
-            <button className="lc-primary">
-              Approve{" "}
-              {operation === "aliases"
-                ? "short barcode"
-                : operation === "routes"
-                  ? "route"
-                  : "tube association"}
-            </button>
-          </div>
-        </form>
-      )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 const origin = process.env.LAB_UI_URL || "http://127.0.0.1:3000";
 if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname))
   throw new Error("Use a local synthetic demo for browser acceptance");
@@ -21,10 +21,9 @@ const account = JSON.parse(
     "utf8",
   ),
 );
-const evidence = new URL(
-  "../../evidence/frontend-operator.json",
-  import.meta.url,
-);
+const evidence =
+  process.env.LAB_UI_EVIDENCE ||
+  new URL("../../evidence/frontend-operator.json", import.meta.url);
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROMIUM_PATH ||
@@ -45,6 +44,124 @@ await context.route("**/*", (route) =>
 const page = await context.newPage();
 page.setDefaultTimeout(15000);
 const events = [];
+const screenshotDirectory = process.env.LAB_UI_SCREENSHOTS;
+if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
+
+async function saveScreenshot(name) {
+  if (screenshotDirectory)
+    await page.screenshot({
+      path: join(screenshotDirectory, name + ".png"),
+      animations: "disabled",
+    });
+}
+
+const tab = (name) =>
+  page
+    .getByRole("tablist", { name: "Lab Connect sections" })
+    .getByRole("tab", { name, exact: true });
+
+async function visitTab(name) {
+  const target = tab(name);
+  await target.click();
+  assert.equal(await target.getAttribute("aria-selected"), "true", name);
+  await page.getByRole("tabpanel", { name, exact: true }).waitFor();
+}
+
+async function verifyStyleIsolation() {
+  const result = await page.evaluate(() => {
+    const sheets = Array.from(document.styleSheets).filter(
+      (sheet) =>
+        sheet.href &&
+        new URL(sheet.href).pathname.startsWith("/plugs/labconnect/"),
+    );
+    const trigger = document.querySelector('[data-sidebar="trigger"]');
+    if (!trigger || trigger.closest(".lc"))
+      throw new Error("CARE sidebar trigger missing");
+    const nodes = [document.documentElement, document.body, trigger];
+    // Include tokens and representative inherited, layout, and form-control rules.
+    const properties = [
+      "color",
+      "background-color",
+      "font-family",
+      "font-size",
+      "line-height",
+      "padding-left",
+      "border-radius",
+      "border-style",
+      "outline-width",
+      "--primary",
+      "--background",
+      "--sidebar",
+    ];
+    const snapshot = () =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return Object.fromEntries(
+          properties.map((key) => [key, style.getPropertyValue(key)]),
+        );
+      });
+    const enabled = snapshot();
+    const prior = sheets.map((sheet) => sheet.disabled);
+    try {
+      for (const sheet of sheets) sheet.disabled = true;
+      const disabled = snapshot();
+      return { sheetCount: sheets.length, enabled, disabled };
+    } finally {
+      sheets.forEach((sheet, i) => {
+        sheet.disabled = prior[i];
+      });
+    }
+  });
+  assert.ok(
+    result.sheetCount > 0,
+    "Federated Lab Connect styles must be present",
+  );
+  assert.deepEqual(
+    result.enabled,
+    result.disabled,
+    "Lab Connect stylesheet changed the CARE host",
+  );
+}
+
+async function verifyMobile() {
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    for (const name of [
+      "Bench overview",
+      "Worklist",
+      "Clinical review",
+      "Mapping approvals",
+      "Facility setup",
+    ]) {
+      await visitTab(name);
+      const widths = await page.locator(".lc").evaluate((root) => ({
+        page: document.documentElement.scrollWidth,
+        viewport: innerWidth,
+        panel: root.getBoundingClientRect().width,
+      }));
+      assert.ok(
+        widths.page <= widths.viewport + 1 &&
+          widths.panel <= widths.viewport + 1,
+        name + " overflows the mobile viewport: " + JSON.stringify(widths),
+      );
+      if (name === "Bench overview") await saveScreenshot("mobile-overview");
+      if (name === "Worklist") {
+        const filter = page.getByLabel("Find accession");
+        await filter.fill("NO-SUCH-DEMO-TUBE");
+        await page
+          .getByText("No matching assignments.", { exact: true })
+          .waitFor();
+        await filter.fill("");
+      }
+    }
+    events.push(
+      "Navigated all five sections at 390px, checked page width, and used the worklist filter",
+    );
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
 const mode = process.argv.includes("--smoke") ? "smoke" : "report-review";
 let stage = "CARE sign-in";
 try {
@@ -85,28 +202,59 @@ try {
         animations: "disabled",
       });
   };
-  assert.equal(
-    await page
-      .locator(".lc")
-      .evaluate((el) => getComputedStyle(el).getPropertyValue("--ink").trim()),
-    "#153a38",
+  stage = "CARE UI primitives and host isolation";
+  await page.locator('.lc [data-slot="button"]').first().waitFor();
+  await page.locator('.lc [data-slot="card"]').first().waitFor();
+  await verifyStyleIsolation();
+  events.push(
+    "Rendered CARE UI cards and buttons with isolated styles inside the facility shell",
   );
   await capture();
+  await saveScreenshot("desktop-overview");
+
+  stage = "keyboard sections";
+  await tab("Bench overview").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(
+    await tab("Worklist").evaluate(
+      (element) => element === document.activeElement,
+    ),
+    "ArrowRight should focus the adjacent worklist tab",
+  );
+  await page.keyboard.press("Enter");
+  await page.getByRole("tabpanel", { name: "Worklist", exact: true }).waitFor();
+  assert.equal(await tab("Worklist").getAttribute("aria-selected"), "true");
+  events.push("Selected an associated tab panel using the keyboard");
+  stage = "mobile facility console";
+  await verifyMobile();
+
   stage = "configuration";
-  await page
-    .getByRole("button", { name: "Facility setup", exact: true })
-    .click();
+  await visitTab("Facility setup");
   await page.getByRole("heading", { name: "Facility gateways" }).waitFor();
   events.push("Opened the gateway setup and commissioning controls");
   stage = "mapping approvals";
-  await page
-    .getByRole("button", { name: "Mapping approvals", exact: true })
-    .click();
+  await visitTab("Mapping approvals");
   await page.getByRole("heading", { name: "Approved mappings" }).waitFor();
   events.push("Opened facility assay mapping approvals");
+  stage = "native facility navigation history";
+  await page.reload();
+  await page
+    .getByRole("tabpanel", { name: "Mapping approvals", exact: true })
+    .waitFor();
+  await page.goBack();
+  await page
+    .getByRole("tabpanel", { name: "Facility setup", exact: true })
+    .waitFor();
+  await page.goForward();
+  await page
+    .getByRole("tabpanel", { name: "Mapping approvals", exact: true })
+    .waitFor();
+  events.push(
+    "Retained the facility section on reload and restored it through browser Back and Forward",
+  );
   await capture();
   stage = "worklist";
-  await page.getByRole("button", { name: "Worklist", exact: true }).click();
+  await visitTab("Worklist");
   await page.getByRole("heading", { name: "Assigned work" }).waitFor();
   if (mode === "report-review") {
     const seed = JSON.parse(
@@ -122,9 +270,10 @@ try {
     const scan = page.getByLabel("Scan CARE tube");
     await scan.fill(item.accession);
     await page.getByRole("button", { name: "Look up tube" }).click();
-    const routing = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "Tube routing" }) });
+    const routing = page.getByRole("region", {
+      name: "Tube routing",
+      exact: true,
+    });
     await routing.getByText("Scanned accession").waitFor();
     await routing
       .getByLabel("Tube action", { exact: true })
@@ -149,11 +298,76 @@ try {
         has: page.getByRole("link", { name: "View CARE report", exact: true }),
       })
       .first();
+    stage = "keyboard decision cancellation";
+    const rerun = row.getByRole("button", {
+      name: "Request rerun",
+      exact: true,
+    });
+    let requests = 0;
+    const countReruns = (request) => {
+      if (
+        request.method() === "POST" &&
+        /\/assignments\/[^/]+\/rerun\/$/.test(new URL(request.url()).pathname)
+      )
+        requests++;
+    };
+    page.on("request", countReruns);
+    try {
+      await rerun.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", {
+        name: "Authorize a new run",
+        exact: true,
+      });
+      await dialog.waitFor();
+      assert.ok(
+        await dialog.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          return (
+            el.closest(".lc-portal") &&
+            getComputedStyle(el).position === "fixed" &&
+            bounds.left >= 0 &&
+            bounds.right <= innerWidth &&
+            bounds.top >= 0 &&
+            bounds.bottom <= innerHeight
+          );
+        }),
+        "The decision should be visible within the styled modal portal",
+      );
+      await saveScreenshot("desktop-decision");
+      assert.ok(
+        await dialog
+          .getByRole("button", { name: "Authorize rerun", exact: true })
+          .isDisabled(),
+        "A reason is required before a rerun can be authorized",
+      );
+      await expect(
+        dialog.getByRole("textbox", {
+          name: "Reason for repeating this assay",
+        }),
+      ).toBeFocused();
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press("Tab");
+        // Base UI briefly focuses its hidden guard before wrapping onto the first control.
+        await expect(dialog.locator(":focus")).toHaveCount(1, {
+          timeout: 1000,
+        });
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await expect(rerun).toBeFocused();
+      assert.equal(requests, 0, "Cancel must not authorize a rerun");
+      events.push(
+        "Opened and dismissed a keyboard-accessible rerun decision without sending a clinical action",
+      );
+    } finally {
+      page.off("request", countReruns);
+    }
+    stage = "result provenance";
     await row.getByRole("button", { name: "Result provenance" }).click();
-    const provenance = page.locator("section").filter({
-      has: page.getByRole("heading", {
-        name: "Instrument result provenance",
-      }),
+    const provenance = page.getByRole("region", {
+      name: "Instrument result provenance",
+      exact: true,
     });
     await provenance
       .getByText(/14\.00 g\/dL/)
@@ -163,6 +377,7 @@ try {
       "Verified the assigned CBC run retained its source haemoglobin value and unit",
     );
     await capture();
+    await saveScreenshot("desktop-worklist");
     stage = "preliminary clinical report";
     const open = row
       .getByRole("link", { name: "View CARE report", exact: true })
@@ -228,6 +443,10 @@ try {
       "\n",
   );
   console.error(`Failed CARE browser check: ${stage} (${error})`);
+  if (screenshotDirectory && stage !== "CARE sign-in") {
+    await saveScreenshot("failed-check");
+    if (e instanceof Error) console.error(e.message);
+  }
   process.exitCode = 1;
 } finally {
   await context.close();

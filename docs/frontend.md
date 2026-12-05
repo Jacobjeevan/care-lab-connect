@@ -16,6 +16,10 @@ Open a facility in CARE and choose **Lab Connect** in its sidebar. The route is 
 
 The supported frontend commit is `ce84840af1d125808d0f202285c530648d00da0b`. No host source modification is required.
 
+Lab Connect uses OHC’s Care UI registry at revision `f06d245b42dd5c58839dfeb0f2def2e7e40715a0`. The console renders Care UI’s page title, cards, badges, line tabs, data tables, fields and confirmation dialogs. Component source and tokens ship with the remote, so a lab workstation can render the console without a connection to the registry. The remote scopes its CSS to the console and its dialog portals within the existing CARE facility shell. [Getting started](https://careui.ohc.network/#get-started) · [Registry and license](https://github.com/ohcnetwork/careui/blob/f06d245b42dd5c58839dfeb0f2def2e7e40715a0/REGISTRY.md)
+
+Each section has a shareable facility URL. For example, `?tab=worklist` opens the worklist directly and browser Back returns to the previous section. Arrow keys move between tabs. At narrow widths the instrument and worklist tables present their column labels alongside each row’s values.
+
 | Component | Source at the pinned revision | Invariant |
 | --- | --- | --- |
 | Runtime registration | [PluginEngine.tsx](https://github.com/ohcnetwork/care_fe/blob/ce84840af1d125808d0f202285c530648d00da0b/src/PluginEngine.tsx), [pluginTypes.ts](https://github.com/ohcnetwork/care_fe/blob/ce84840af1d125808d0f202285c530648d00da0b/src/pluginTypes.ts) | CARE loads the federated `./manifest` export. Build-time apps can use a same-origin remote entry. |
@@ -32,6 +36,7 @@ The verified runtime uses Node 24.22.3 and npm 11.19.1. The plugin and host each
 ./frontend/setup-host.sh
 ./frontend/serve-host.sh                 # loopback port 3000 with same-origin CARE on port 9000
 npm --prefix frontend run check
+npm --prefix frontend run care-ui:verify # verify installed sources against the pinned registry
 npm --prefix frontend test
 npm --prefix frontend run test:operator  # after populating the demo through make acceptance
 npm --prefix frontend run test:operator -- --record

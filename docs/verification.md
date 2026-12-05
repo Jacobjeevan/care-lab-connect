@@ -86,6 +86,10 @@ Sixteen sequential scans of the same eligible three-assay tube traversed TCP, th
 
 With the WAN interrupted the CBC delivered eight control messages. The harness terminated and restarted the agent before restoring connectivity. CARE’s worker classified all eight in **3.299 s** from reconnect, or **2.43 messages/s**. These values describe this loopback workload. Field latency and capacity require measurement on the intended hardware and network. [Benchmark inputs and assertions](../tests/acceptance/run.py)
 
+## Care UI integration verification
+
+The Care UI update passed a clean frontend dependency install, registry and redistribution checks, TypeScript, ESLint, Prettier and a production build. All 42 CARE frontend unit tests and both plugin tests passed. Twelve signed-in Chromium checks exercised the updated remote in the real facility shell. They covered all five sections at 390px, keyboard tabs, focus and dismissal for an authorized rerun, browser history, scope of the plugin stylesheet, tube lookup, provenance and the native preliminary report. [Commands and results](../evidence/care-ui.json) · [Browser checks](../evidence/frontend-operator.json) · [Desktop](../evidence/console-desktop.png) · [Mobile](../evidence/console-mobile.png)
+
 ## Qualification matrix
 
 | Model and firmware | Direction and transport | Implemented | Simulator evidence | Bench evidence |

@@ -14,7 +14,7 @@ import {
   Cable,
   CircleAlert,
   Clock3,
-  FlaskConical,
+  CheckCircle2,
   Layers3,
   RefreshCw,
   Search,
@@ -29,40 +29,109 @@ import {
 import { elapsed, label, oldest, time } from "./presentation";
 import { FacilitySetup, MappingApprovals } from "./Setup";
 
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  PageTitle,
+  Table as CareTable,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from "./care-ui";
+
+function statusVariant(status: string) {
+  switch (status) {
+    case "posted":
+    case "completed":
+    case "bench_verified":
+    case "acknowledged":
+    case "reconciled":
+      return "success";
+    case "unknown":
+    case "sent_unknown":
+    case "reconciliation":
+    case "paused":
+      return "warning";
+    case "rejected":
+    case "revoked":
+      return "destructive";
+    case "simulated":
+    case "available":
+    case "pending":
+    case "delivery_pending":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
 export function Chip({ value }: { value: string }) {
   return (
-    <span className="lc-chip" data-status={value}>
+    <Badge size="sm" variant={statusVariant(value)}>
       {label(value)}
-    </span>
+    </Badge>
   );
 }
+
 export function Table({
   heads,
   children,
   empty,
+  stackOnSmall,
 }: {
   heads: string[];
   children: ReactNode;
   empty: string;
+  stackOnSmall?: boolean;
 }) {
   return (
-    <div className="lc-scroll">
-      <table>
-        <thead>
-          <tr>
-            {heads.map((h) => (
-              <th key={h}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-      {(!children || (Array.isArray(children) && !children.length)) && (
-        <p className="lc-empty">{empty}</p>
-      )}
-    </div>
+    <CareTable className={stackOnSmall ? "lc-mobile-table" : undefined}>
+      <TableHeader>
+        <TableRow>
+          {heads.map((h) => (
+            <TableHead key={h} scope="col">
+              {h}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {!children || (Array.isArray(children) && !children.length) ? (
+          <TableRow>
+            <TableCell colSpan={heads.length} className="lc-empty">
+              {empty}
+            </TableCell>
+          </TableRow>
+        ) : (
+          children
+        )}
+      </TableBody>
+    </CareTable>
   );
 }
+
 function Metric({
   title,
   value,
@@ -73,13 +142,13 @@ function Metric({
   icon: ReactNode;
 }) {
   return (
-    <div className="lc-metric">
-      <div>
+    <Card size="sm" className="lc-metric">
+      <div className="lc-metric-label">
         {title}
         {icon}
       </div>
       <strong>{value}</strong>
-    </div>
+    </Card>
   );
 }
 function orderLink(facility: string, assignment: Assignment) {
@@ -110,8 +179,18 @@ const tabs = [
   "Mapping approvals",
   "Facility setup",
 ] as const;
+type Section = (typeof tabs)[number];
+const sectionKey = (section: Section) =>
+  section.toLowerCase().replaceAll(" ", "-");
+
+function currentSection(): Section {
+  const key = new URL(window.location.href).searchParams.get("tab");
+  return tabs.find((section) => sectionKey(section) === key) ?? tabs[0];
+}
+
 export function LabConsole({ facility }: { facility: string }) {
-  const [tab, setTab] = useState<(typeof tabs)[number]>(tabs[0]);
+  const [requestedTab, setRequestedTab] = useState<Section>(currentSection);
+  const decisionTrigger = useRef<HTMLElement | null>(null);
   const [data, setData] = useState<Dashboard>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -176,6 +255,36 @@ export function LabConsole({ facility }: { facility: string }) {
       setBusy(false);
     }
   };
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Lab Connect | Care";
+    const onBack = () => {
+      setRequestedTab(currentSection());
+      setDecision(undefined);
+      setNotice("");
+    };
+    window.addEventListener("popstate", onBack);
+    return () => {
+      document.title = previousTitle;
+      window.removeEventListener("popstate", onBack);
+    };
+  }, []);
+
+  const tab =
+    requestedTab === "Clinical review" && data && !data.permissions.review
+      ? tabs[0]
+      : requestedTab;
+  const setTab = (section: Section) => {
+    if (section !== requestedTab) {
+      const url = new URL(window.location.href);
+      if (section === tabs[0]) url.searchParams.delete("tab");
+      else url.searchParams.set("tab", sectionKey(section));
+      window.history.pushState(window.history.state, "", url);
+      setRequestedTab(section);
+    }
+    setDecision(undefined);
+    setNotice("");
+  };
   const name = (id: string) =>
     data?.devices.find((d) => d.id === id)?.name ?? "Unassigned";
   const open = data?.exceptions.filter((e) => e.open) ?? [];
@@ -183,14 +292,12 @@ export function LabConsole({ facility }: { facility: string }) {
     <div className="lc">
       <header className="lc-header">
         <div className="lc-heading-group">
-          <span className="lc-mark">
-            <FlaskConical />
-          </span>
-          <div>
-            <span className="lc-context">Laboratory</span>
-            <h1>Lab Connect</h1>
-          </div>
-          {data?.demo && <span className="lc-demo">Synthetic demo</span>}
+          <PageTitle>Lab Connect</PageTitle>
+          {data?.demo && (
+            <Badge variant="warning" size="sm">
+              Synthetic demo
+            </Badge>
+          )}
         </div>
         <div className="lc-refresh">
           {stamp && (
@@ -202,48 +309,53 @@ export function LabConsole({ facility }: { facility: string }) {
               })}
             </small>
           )}
-          <button
-            className="lc-btn"
+          <Button
+            variant="outline"
+            size="sm"
             disabled={refreshing || busy}
             onClick={() => void load()}
           >
             <RefreshCw size={15} /> Refresh
-          </button>
+          </Button>
         </div>
       </header>
-      <nav aria-label="Lab Connect sections" className="lc-tabs">
-        {tabs
-          .filter((t) => t !== "Clinical review" || data?.permissions.review)
-          .map((t) => (
-            <button
-              key={t}
-              aria-current={t === tab ? "page" : undefined}
-              onClick={() => {
-                setTab(t);
-                setDecision(undefined);
-                setNotice("");
-              }}
-            >
-              {t}
-            </button>
-          ))}
-      </nav>
-      {error && (
-        <div role="alert" className="lc-alert">
-          <CircleAlert size={17} />
-          {error}
+      <Tabs
+        className="lc-sections"
+        value={tab}
+        onValueChange={(value) => {
+          const section = tabs.find((t) => t === value);
+          if (section) setTab(section);
+        }}
+      >
+        <div className="lc-tab-strip">
+          <TabsList variant="line" aria-label="Lab Connect sections">
+            {tabs
+              .filter(
+                (t) => t !== "Clinical review" || data?.permissions.review,
+              )
+              .map((t) => (
+                <TabsTrigger key={t} value={t}>
+                  {t}
+                </TabsTrigger>
+              ))}
+          </TabsList>
         </div>
-      )}
-      {notice && (
-        <div role="status" className="lc-notice">
-          {notice}
-        </div>
-      )}
-      {!data && !error && <p role="status">Loading facility instruments…</p>}
-      {data && (
-        <fieldset disabled={busy} className="lc-body">
-          {tab === "Bench overview" && (
-            <>
+        {error && (
+          <Alert variant="destructive">
+            <CircleAlert size={17} />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {notice && (
+          <Alert variant="success" role="status">
+            <CheckCircle2 aria-hidden="true" />
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        )}
+        {!data && !error && <p role="status">Loading facility instruments…</p>}
+        {data && (
+          <fieldset disabled={busy} className="lc-body">
+            <TabsContent value="Bench overview" className="lc-stack">
               <div className="lc-metrics">
                 <Metric
                   icon={<Cable />}
@@ -271,402 +383,468 @@ export function LabConsole({ facility }: { facility: string }) {
                   value={open.length}
                 />
               </div>
-              <section className="lc-panel">
-                <div className="lc-panel-head">
-                  <h2>Instruments</h2>
-                  <span className="lc-count">{data.devices.length}</span>
-                </div>
-                <Table
-                  heads={[
-                    "Instrument",
-                    "Workflow",
-                    "Qualification",
-                    "Connection",
-                    "Last receipt",
-                    "Queue",
-                  ]}
-                  empty="No instruments have been assigned to this facility."
-                >
-                  {data.devices.map((d) => (
-                    <tr key={d.id}>
-                      <td>
-                        <div className="lc-device">
-                          <Activity size={17} />
-                          <div>
-                            <b>{d.name}</b>
-                            <small>{d.profile}</small>
+              <section className="lc-section">
+                <Card className="lc-panel">
+                  <CardHeader className="lc-panel-head">
+                    <h2>Instruments</h2>
+                    <Badge variant="neutral" counter size="sm">
+                      {data.devices.length}
+                    </Badge>
+                  </CardHeader>
+                  <Table
+                    heads={[
+                      "Instrument",
+                      "Workflow",
+                      "Qualification",
+                      "Connection",
+                      "Last receipt",
+                      "Queue",
+                    ]}
+                    stackOnSmall
+                    empty="No instruments have been assigned to this facility."
+                  >
+                    {data.devices.map((d) => (
+                      <TableRow key={d.id}>
+                        <TableCell data-label="Instrument">
+                          <div className="lc-device">
+                            <Activity size={17} />
+                            <div>
+                              <b>{d.name}</b>
+                              <small>{d.profile}</small>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td>{label(d.mode)}</td>
-                      <td>
-                        <Chip value={d.paused ? "paused" : d.status} />
-                      </td>
-                      <td>
-                        <b>
-                          {d.telemetry?.connected === undefined
-                            ? "No telemetry"
-                            : d.telemetry.connected
-                              ? "Last reported connected"
-                              : "Last reported disconnected"}
-                        </b>
-                        <small>
-                          Gateway contact{" "}
-                          {time(
-                            data.gateways.find((g) => g.id === d.gateway_id)
-                              ?.last_seen ?? null,
+                        </TableCell>
+                        <TableCell data-label="Workflow">
+                          {label(d.mode)}
+                        </TableCell>
+                        <TableCell data-label="Qualification">
+                          <Chip value={d.paused ? "paused" : d.status} />
+                        </TableCell>
+                        <TableCell data-label="Connection">
+                          <b>
+                            {d.telemetry?.connected === undefined
+                              ? "No telemetry"
+                              : d.telemetry.connected
+                                ? "Last reported connected"
+                                : "Last reported disconnected"}
+                          </b>
+                          <small>
+                            Gateway contact{" "}
+                            {time(
+                              data.gateways.find((g) => g.id === d.gateway_id)
+                                ?.last_seen ?? null,
+                            )}
+                          </small>
+                          <small>
+                            Last message{" "}
+                            {time(d.telemetry?.last_message_at ?? null)}
+                          </small>
+                          {d.telemetry?.last_error && (
+                            <small>{label(d.telemetry.last_error)}</small>
                           )}
-                        </small>
-                        <small>
-                          Last message{" "}
-                          {time(d.telemetry?.last_message_at ?? null)}
-                        </small>
-                        {d.telemetry?.last_error && (
-                          <small>{label(d.telemetry.last_error)}</small>
-                        )}
-                      </td>
-                      <td>{time(d.last_receipt)}</td>
-                      <td>{d.queue_depth}</td>
-                    </tr>
-                  ))}
-                </Table>
+                        </TableCell>
+                        <TableCell data-label="Last receipt">
+                          {time(d.last_receipt)}
+                        </TableCell>
+                        <TableCell data-label="Queue">
+                          {d.queue_depth}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </Table>
+                </Card>
               </section>
-              <section className="lc-panel">
-                <div className="lc-panel-head">
-                  <h2>Exceptions needing review</h2>
-                  <span className="lc-count">{open.length}</span>
-                </div>
-                <Table
-                  heads={["Instrument", "Issue", "Next step"]}
-                  empty="No open exceptions."
-                >
-                  {open.map((e) => (
-                    <tr key={e.id}>
-                      <td>{name(e.device_id)}</td>
-                      <td>
-                        <b>{label(e.code)}</b>
-                        {typeof e.detail === "string" && (
-                          <small>{e.detail}</small>
-                        )}
-                        {e.detail &&
-                        typeof e.detail === "object" &&
-                        "message" in e.detail &&
-                        typeof e.detail.message === "string" ? (
-                          <small>{e.detail.message}</small>
-                        ) : null}
-                      </td>
-                      <td>
-                        {data.permissions.review && (
-                          <button
-                            className="lc-btn"
-                            onClick={() => {
-                              if (e.code === "clinical_review") {
-                                setTab("Clinical review");
-                                return;
-                              }
-                              setReason("");
-                              setDecision({
-                                id: e.id,
-                                type: "resolve",
-                                uncertain:
-                                  !!e.assignment_id &&
-                                  data.assignments.some(
-                                    (a) =>
-                                      a.id === e.assignment_id &&
-                                      [
-                                        "unknown",
-                                        "reconciliation",
-                                        "rejected",
-                                      ].includes(a.status),
-                                  ),
-                                title: label(e.code),
-                              });
-                            }}
-                          >
-                            Review
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
-              </section>
-              <section className="lc-panel">
-                <div className="lc-panel-head">
-                  <h2>Recent receipts</h2>
-                </div>
-                <Table
-                  heads={[
-                    "Instrument",
-                    "CARE receipt",
-                    "Received",
-                    "Processing",
-                  ]}
-                  empty="No result messages received."
-                >
-                  {data.receipts.map((r) => (
-                    <tr key={r.id}>
-                      <td>{name(r.device_id)}</td>
-                      <td className="lc-mono">{r.id}</td>
-                      <td>{time(r.received_at)}</td>
-                      <td>
-                        <Chip value={r.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
-              </section>
-            </>
-          )}
-          {tab === "Worklist" && (
-            <section className="lc-panel">
-              <div className="lc-panel-head">
-                <h2>Assigned work</h2>
-                <span className="lc-count">{data.assignments.length}</span>
-              </div>
-              <div className="lc-filters">
-                <label className="lc-search">
-                  <Search size={16} />
-                  <input
-                    aria-label="Find accession"
-                    placeholder="Find accession"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </label>
-                <select
-                  aria-label="Filter instrument"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                >
-                  <option value="">All instruments</option>
-                  {data.devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Table
-                heads={[
-                  "Accession",
-                  "Instrument / assays",
-                  "Revision",
-                  "Delivery evidence",
-                  "Actions",
-                ]}
-                empty="No matching assignments."
-              >
-                {data.assignments
-                  .filter(
-                    (a) =>
-                      (!filter || a.device_id === filter) &&
-                      a.accession.toLowerCase().includes(search.toLowerCase()),
-                  )
-                  .map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <b className="lc-mono">{a.accession}</b>
-                        {orderLink(facility, a)}
-                        {Array.from(
-                          new Map(
-                            data.clinical_links
-                              .filter(
-                                (l) =>
-                                  l.assignment_id === a.id &&
-                                  l.observation__diagnostic_report__external_id,
-                              )
-                              .map((l) => [
-                                l.observation__diagnostic_report__external_id,
-                                l,
-                              ]),
-                          ).values(),
-                        ).map((l) => (
-                          <div
-                            key={l.observation__diagnostic_report__external_id}
-                          >
-                            <a
-                              key={
-                                l.observation__diagnostic_report__external_id
-                              }
-                              className="lc-order-link"
-                              href={`/facility/${facility}/patient/${l.observation__patient__external_id}/diagnostic_reports/${l.observation__diagnostic_report__external_id}`}
+              <section className="lc-section">
+                <Card className="lc-panel">
+                  <CardHeader className="lc-panel-head">
+                    <h2>Exceptions needing review</h2>
+                    <Badge variant="neutral" counter size="sm">
+                      {open.length}
+                    </Badge>
+                  </CardHeader>
+                  <Table
+                    heads={["Instrument", "Issue", "Next step"]}
+                    empty="No open exceptions."
+                  >
+                    {open.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell>{name(e.device_id)}</TableCell>
+                        <TableCell>
+                          <b>{label(e.code)}</b>
+                          {typeof e.detail === "string" && (
+                            <small>{e.detail}</small>
+                          )}
+                          {e.detail &&
+                          typeof e.detail === "object" &&
+                          "message" in e.detail &&
+                          typeof e.detail.message === "string" ? (
+                            <small>{e.detail.message}</small>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {data.permissions.review && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={(event) => {
+                                decisionTrigger.current = event.currentTarget;
+                                if (e.code === "clinical_review") {
+                                  setTab("Clinical review");
+                                  return;
+                                }
+                                setReason("");
+                                setDecision({
+                                  id: e.id,
+                                  type: "resolve",
+                                  uncertain:
+                                    !!e.assignment_id &&
+                                    data.assignments.some(
+                                      (a) =>
+                                        a.id === e.assignment_id &&
+                                        [
+                                          "unknown",
+                                          "reconciliation",
+                                          "rejected",
+                                        ].includes(a.status),
+                                    ),
+                                  title: label(e.code),
+                                });
+                              }}
                             >
-                              View CARE report
-                              <ArrowRight size={13} />
-                            </a>
-                            <button
-                              className="lc-order-link"
-                              onClick={() =>
-                                setReport(
-                                  l.observation__diagnostic_report__external_id,
-                                )
-                              }
-                            >
-                              Result provenance
-                            </button>
-                          </div>
-                        ))}
-                      </td>
-                      <td>
-                        {name(a.device_id)}
-                        <small>
-                          {a.assays
-                            .map((v) =>
-                              typeof v === "string"
-                                ? v
-                                : (v.order_code ?? v.code),
-                            )
-                            .filter(Boolean)
-                            .join(", ")}
-                        </small>
-                      </td>
-                      <td>v{a.revision}</td>
-                      <td>
-                        <Chip value={a.status} />
-                      </td>
-                      <td>
-                        <div className="lc-row">
-                          {data.permissions.review &&
-                            data.devices
-                              .find((d) => d.id === a.device_id)
-                              ?.capabilities.includes("push") &&
-                            a.status === "available" && (
-                              <button
-                                className="lc-btn"
-                                onClick={() =>
-                                  void act(
-                                    `assignments/${a.id}/send/`,
-                                    {},
-                                    "Order queued for delivery.",
+                              Review
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </Table>
+                </Card>
+              </section>
+              <section className="lc-section">
+                <Card className="lc-panel">
+                  <CardHeader className="lc-panel-head">
+                    <h2>Recent receipts</h2>
+                  </CardHeader>
+                  <Table
+                    heads={[
+                      "Instrument",
+                      "CARE receipt",
+                      "Received",
+                      "Processing",
+                    ]}
+                    empty="No result messages received."
+                  >
+                    {data.receipts.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell>{name(r.device_id)}</TableCell>
+                        <TableCell className="lc-mono">{r.id}</TableCell>
+                        <TableCell>{time(r.received_at)}</TableCell>
+                        <TableCell>
+                          <Chip value={r.status} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </Table>
+                </Card>
+              </section>
+            </TabsContent>
+            <TabsContent value="Worklist" className="lc-stack">
+              <section className="lc-section">
+                <Card className="lc-panel">
+                  <CardHeader className="lc-panel-head">
+                    <h2>Assigned work</h2>
+                    <Badge variant="neutral" counter size="sm">
+                      {data.assignments.length}
+                    </Badge>
+                  </CardHeader>
+                  <div className="lc-filters">
+                    <label className="lc-search">
+                      <Search size={16} />
+                      <Input
+                        aria-label="Find accession"
+                        placeholder="Find accession"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </label>
+                    <NativeSelect
+                      aria-label="Filter instrument"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <NativeSelectOption value="">
+                        All instruments
+                      </NativeSelectOption>
+                      {data.devices.map((d) => (
+                        <NativeSelectOption key={d.id} value={d.id}>
+                          {d.name}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </div>
+                  <Table
+                    heads={[
+                      "Accession",
+                      "Instrument / assays",
+                      "Revision",
+                      "Delivery evidence",
+                      "Actions",
+                    ]}
+                    stackOnSmall
+                    empty="No matching assignments."
+                  >
+                    {data.assignments
+                      .filter(
+                        (a) =>
+                          (!filter || a.device_id === filter) &&
+                          a.accession
+                            .toLowerCase()
+                            .includes(search.toLowerCase()),
+                      )
+                      .map((a) => (
+                        <TableRow key={a.id}>
+                          <TableCell data-label="Accession">
+                            <b className="lc-mono">{a.accession}</b>
+                            {orderLink(facility, a)}
+                            {Array.from(
+                              new Map(
+                                data.clinical_links
+                                  .filter(
+                                    (l) =>
+                                      l.assignment_id === a.id &&
+                                      l.observation__diagnostic_report__external_id,
                                   )
+                                  .map((l) => [
+                                    l.observation__diagnostic_report__external_id,
+                                    l,
+                                  ]),
+                              ).values(),
+                            ).map((l) => (
+                              <div
+                                key={
+                                  l.observation__diagnostic_report__external_id
                                 }
                               >
-                                Queue order
-                              </button>
-                            )}
-                          {data.permissions.review &&
-                            ["completed", "reconciled", "rejected"].includes(
-                              a.status,
-                            ) && (
-                              <button
-                                className="lc-btn"
-                                onClick={() => {
-                                  setReason("");
-                                  setDecision({
-                                    id: a.id,
-                                    type: "rerun",
-                                    title: a.accession,
-                                  });
-                                }}
-                              >
-                                Request rerun
-                              </button>
-                            )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </Table>
-            </section>
-          )}
-          {tab === "Worklist" && report && (
-            <ProvenancePanel
-              facility={facility}
-              report={report}
-              close={() => setReport("")}
-            />
-          )}
-          {tab === "Worklist" && (
-            <TubeRoutes facility={facility} data={data} act={act} />
-          )}
-          {tab === "Clinical review" && (
-            <ClinicalReview facility={facility} data={data} act={act} />
-          )}
-          {tab === "Mapping approvals" && (
-            <MappingApprovals facility={facility} data={data} act={act} />
-          )}
-          {tab === "Facility setup" && <FacilitySetup data={data} act={act} />}
-          {decision && (
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="lc-decision"
-              className="lc-modal"
+                                <a
+                                  key={
+                                    l.observation__diagnostic_report__external_id
+                                  }
+                                  className="lc-order-link"
+                                  href={`/facility/${facility}/patient/${l.observation__patient__external_id}/diagnostic_reports/${l.observation__diagnostic_report__external_id}`}
+                                >
+                                  View CARE report
+                                  <ArrowRight size={13} />
+                                </a>
+                                <Button
+                                  variant="link"
+                                  size="sm"
+                                  className="lc-order-link"
+                                  onClick={() =>
+                                    setReport(
+                                      l.observation__diagnostic_report__external_id,
+                                    )
+                                  }
+                                >
+                                  Result provenance
+                                </Button>
+                              </div>
+                            ))}
+                          </TableCell>
+                          <TableCell data-label="Instrument / assays">
+                            {name(a.device_id)}
+                            <small>
+                              {a.assays
+                                .map((v) =>
+                                  typeof v === "string"
+                                    ? v
+                                    : (v.order_code ?? v.code),
+                                )
+                                .filter(Boolean)
+                                .join(", ")}
+                            </small>
+                          </TableCell>
+                          <TableCell data-label="Revision">
+                            v{a.revision}
+                          </TableCell>
+                          <TableCell data-label="Delivery evidence">
+                            <Chip value={a.status} />
+                          </TableCell>
+                          <TableCell data-label="Actions">
+                            <div className="lc-row">
+                              {data.permissions.review &&
+                                data.devices
+                                  .find((d) => d.id === a.device_id)
+                                  ?.capabilities.includes("push") &&
+                                a.status === "available" && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      void act(
+                                        `assignments/${a.id}/send/`,
+                                        {},
+                                        "Order queued for delivery.",
+                                      )
+                                    }
+                                  >
+                                    Queue order
+                                  </Button>
+                                )}
+                              {data.permissions.review &&
+                                [
+                                  "completed",
+                                  "reconciled",
+                                  "rejected",
+                                ].includes(a.status) && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={(event) => {
+                                      decisionTrigger.current =
+                                        event.currentTarget;
+                                      setReason("");
+                                      setDecision({
+                                        id: a.id,
+                                        type: "rerun",
+                                        title: a.accession,
+                                      });
+                                    }}
+                                  >
+                                    Request rerun
+                                  </Button>
+                                )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </Table>
+                </Card>
+              </section>
+              {report && (
+                <ProvenancePanel
+                  facility={facility}
+                  report={report}
+                  close={() => setReport("")}
+                />
+              )}
+              <TubeRoutes facility={facility} data={data} act={act} />
+            </TabsContent>
+            {data.permissions.review && (
+              <TabsContent value="Clinical review" className="lc-stack">
+                <ClinicalReview facility={facility} data={data} act={act} />
+              </TabsContent>
+            )}
+            <TabsContent value="Mapping approvals" className="lc-stack">
+              <MappingApprovals facility={facility} data={data} act={act} />
+            </TabsContent>
+            <TabsContent value="Facility setup" className="lc-stack">
+              <FacilitySetup data={data} act={act} />
+            </TabsContent>
+          </fieldset>
+        )}
+      </Tabs>
+      <Dialog
+        open={!!decision}
+        onOpenChange={(open) => {
+          if (!open && !busy) setDecision(undefined);
+        }}
+      >
+        {decision && (
+          <DialogContent finalFocus={decisionTrigger}>
+            <form
+              className="lc-decision-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const result = await act(
+                  decision.type === "resolve"
+                    ? `exceptions/${decision.id}/resolve/`
+                    : `assignments/${decision.id}/rerun/`,
+                  {
+                    reason: reason.trim(),
+                    ...(decision.uncertain
+                      ? {
+                          disposition: new FormData(e.currentTarget).get(
+                            "disposition",
+                          ),
+                        }
+                      : {}),
+                  },
+                  decision.type === "resolve"
+                    ? "Resolution recorded."
+                    : "New run identity requested.",
+                );
+                if (result) setDecision(undefined);
+              }}
             >
-              <form
-                className="lc-dialog"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const result = await act(
-                    decision.type === "resolve"
-                      ? `exceptions/${decision.id}/resolve/`
-                      : `assignments/${decision.id}/rerun/`,
-                    {
-                      reason: reason.trim(),
-                      ...(decision.uncertain
-                        ? {
-                            disposition: new FormData(e.currentTarget).get(
-                              "disposition",
-                            ),
-                          }
-                        : {}),
-                    },
-                    decision.type === "resolve"
-                      ? "Resolution recorded."
-                      : "New run identity requested.",
-                  );
-                  if (result) setDecision(undefined);
-                }}
-              >
-                <h2 id="lc-decision">
+              <DialogHeader>
+                <DialogTitle>
                   {decision.type === "resolve"
                     ? "Record resolution"
                     : "Authorize a new run"}
-                </h2>
-                <p>{decision.title}</p>
-                {decision.uncertain && (
-                  <label>
+                </DialogTitle>
+                <DialogDescription>{decision.title}</DialogDescription>
+              </DialogHeader>
+              {decision.uncertain && (
+                <Field>
+                  <FieldLabel htmlFor="lc-outcome">
                     Confirmed bench outcome
-                    <select name="disposition" defaultValue="" required>
-                      <option value="">Choose the verified outcome</option>
-                      <option value="performed">Assay was performed</option>
-                      <option value="not_run">Assay was not performed</option>
-                    </select>
-                  </label>
-                )}
-                <label>
+                  </FieldLabel>
+                  <NativeSelect
+                    id="lc-outcome"
+                    name="disposition"
+                    defaultValue=""
+                    required
+                  >
+                    <NativeSelectOption value="">
+                      Choose the verified outcome
+                    </NativeSelectOption>
+                    <NativeSelectOption value="performed">
+                      Assay was performed
+                    </NativeSelectOption>
+                    <NativeSelectOption value="not_run">
+                      Assay was not performed
+                    </NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+              )}
+              <Field>
+                <FieldLabel htmlFor="lc-reason">
                   {decision.type === "resolve"
                     ? "What did you verify or correct?"
                     : "Reason for repeating this assay"}
-                  <textarea
-                    autoFocus
-                    required
-                    minLength={3}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </label>
-                {error && <p role="alert">{error}</p>}
-                <div className="lc-row">
-                  <button
-                    type="button"
-                    className="lc-btn"
-                    onClick={() => setDecision(undefined)}
-                  >
-                    Cancel
-                  </button>
-                  <button className="lc-primary" disabled={!reason.trim()}>
-                    {decision.type === "resolve"
-                      ? "Save decision"
-                      : "Authorize rerun"}
-                  </button>
-                </div>
-              </form>
-            </section>
-          )}
-        </fieldset>
-      )}
+                </FieldLabel>
+                <Textarea
+                  id="lc-reason"
+                  autoFocus
+                  required
+                  minLength={3}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </Field>
+              {error && <p role="alert">{error}</p>}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDecision(undefined)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={busy || reason.trim().length < 3}
+                >
+                  {decision.type === "resolve"
+                    ? "Save decision"
+                    : "Authorize rerun"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

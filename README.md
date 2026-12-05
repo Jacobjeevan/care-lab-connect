@@ -36,7 +36,7 @@ The CARE plugin derives assignments from the collected specimen and actual servi
 | Component | Location |
 | --- | --- |
 | Django plugin, migrations, clinical reconciliation and wire interpretation | [labconnect](labconnect) |
-| Federated CARE facility UI | [frontend](frontend) |
+| CARE facility UI built with the OHC Care UI registry | [frontend](frontend) · [operator walkthrough](docs/frontend.md) |
 | Go gateway, installers and service configuration | [agent](agent) · [native deployment](deploy/agent) |
 | OHC-owned reference contracts and qualification vectors | [OpenAPI](contracts/openapi-v1.json) · [profiles](profiles) · [wire vectors](tests/protocol/vectors) |
 | Independent analyzers and acceptance harness | [simulators](simulators) · [live tests](tests/acceptance) |
