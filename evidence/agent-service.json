@@ -92,5 +92,47 @@
     "exit_code": 0,
     "output": "/usr/lib/systemd/system/systemd-battery-check.service:26: FailureAction= specified as user mode action, ignoring: poweroff-force\n/usr/lib/systemd/system/systemd-soft-reboot.service:16: SuccessAction= specified as user mode action, ignoring: soft-reboot-force\nsystemd-soft-reboot.service: Service has no ExecStart=, ExecStop=, or SuccessAction=. Refusing.\n/usr/lib/systemd/system/soft-reboot.target:18: JobTimeoutAction= specified as user mode action, ignoring: soft-reboot-force\nsysinit.target: Found ordering cycle on systemd-pcrphase.service/start\nsysinit.target: Found dependency on basic.target/start\nsysinit.target: Found dependency on systemd-pcrphase-sysinit.service/start\nsysinit.target: Found dependency on sysinit.target/start\nsysinit.target: Job systemd-pcrphase.service/start deleted to break ordering cycle starting with sysinit.target/start",
     "setup": "XDG_RUNTIME_DIR set to temporary directory and system and user unit paths set. Temporary unit substitutes the executable path of the current build. Syntax and dependency validation only."
+  },
+  "github_native_service": {
+    "commit": "48f1914681bf23d18a3b52579e39221dd5fec172",
+    "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47499501721",
+    "workflow": "Native gateway service",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "service (windows-2025)",
+        "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47499501721/job/145610096598",
+        "started_at": "2026-12-05T08:31:03Z",
+        "completed_at": "2026-12-05T08:33:10Z",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Build and test native gateway",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install and exercise native service",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "service (ubuntu-24.04)",
+        "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47499501721/job/145610096958",
+        "started_at": "2026-12-05T08:31:03Z",
+        "completed_at": "2026-12-05T08:32:14Z",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Build and test native gateway",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install and exercise native service",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
   }
 }
