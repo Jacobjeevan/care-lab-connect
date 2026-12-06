@@ -14,7 +14,13 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "./care-ui";
-import { careRequest, facilityPath, type Action, type Dashboard } from "./api";
+import {
+  catalogPath,
+  careRequest,
+  facilityPath,
+  type Action,
+  type Dashboard,
+} from "./api";
 
 interface Tube {
   accession: string;
@@ -51,7 +57,7 @@ function FacilityTubeRoutes({ facility, data, act }: RouteProps) {
   const [lookupError, setLookupError] = useState("");
   const [loading, setLoading] = useState(false);
   const [operation, setOperation] = useState("routes");
-  const api = `/api/v1/facility/${encodeURIComponent(facility)}/service_request/`;
+  const api = catalogPath(facility, "orders");
   const lookup = async (e: FormEvent) => {
     e.preventDefault();
     setLookupError("");
@@ -105,10 +111,9 @@ function FacilityTubeRoutes({ facility, data, act }: RouteProps) {
       if (!slug) return;
       const panel = await careRequest<{
         observation_result_requirements: { id: string; title: string }[];
-      }>(
-        `/api/v1/facility/${encodeURIComponent(facility)}/activity_definition/${encodeURIComponent(slug)}/`,
-        { signal },
-      );
+      }>(catalogPath(facility, "panels") + encodeURIComponent(slug) + "/", {
+        signal,
+      });
       if (!signal.aborted) {
         setAssays(panel.observation_result_requirements);
         setLookupError("");

@@ -1,0 +1,12 @@
+name: Standalone deployment
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build, migrate and restart the production stack
+        run: python3 scripts/standalone_container.py

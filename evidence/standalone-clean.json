@@ -1,0 +1,76 @@
+{
+  "status": "pass",
+  "started_at": "2026-12-06T14:30:47.947259+00:00",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "care_revision": "cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0",
+  "care_fe_revision": "ce84840af1d125808d0f202285c530648d00da0b",
+  "steps": [
+    {
+      "command": [
+        "make",
+        "teardown"
+      ],
+      "started_at": "2026-12-06T14:30:48.128658+00:00",
+      "exit_code": 0,
+      "elapsed_seconds": 4.702
+    },
+    {
+      "command": [
+        "make",
+        "verify"
+      ],
+      "started_at": "2026-12-06T14:30:52.883672+00:00",
+      "exit_code": 0,
+      "elapsed_seconds": 449.35
+    }
+  ],
+  "prior_attempts": [
+    {
+      "started_at": "2026-12-06T14:15:20.417309+00:00",
+      "elapsed_seconds": 233.948,
+      "last_exit_code": 2,
+      "reason": "The deployment shell was edited during the long-running stock build. Bash read changed input at its previous byte offset. The completed script passed bash -n and was frozen before retry."
+    },
+    {
+      "started_at": "2026-12-06T14:19:44.482964+00:00",
+      "elapsed_seconds": 422.888,
+      "last_exit_code": 2,
+      "reason": "The additional authority test expected HTTP 200 from cancel. Stock CARE returned 204. The assertion was corrected; the authority cases passed on a real fresh bench before restarting the complete clean run."
+    }
+  ],
+  "cluster_fingerprints_before": {
+    "stockdb": "c3020a5c4011dae5747c",
+    "appdb": "c7fa2f2437bf45360c28"
+  },
+  "prior_project_volume_count": 2,
+  "project_volumes_after_teardown": 0,
+  "app_venv_absent_before_verify": true,
+  "stock_venv_absent_before_verify": true,
+  "cluster_fingerprints_after": {
+    "stockdb": "7441f09837879f013395",
+    "appdb": "d482f224c6427f8d7b45"
+  },
+  "verification_checks": 17,
+  "wire_and_clinical_checks": 12,
+  "sha256": {
+    "evidence/standalone-checks.json": "e0d74998e6677db82f32aa26923a1da12ca210a9dc0424dd040c86dcf7d9c78a",
+    "evidence/standalone-acceptance.json": "f6e7f660da217421ff19e7f11ee625b53bc827f42137733a6df98f6189b38878",
+    "evidence/standalone-operator.json": "da32628cfdceafc19177525729c6147c9aeb8ae1e1894e394af231c903073734",
+    "evidence/standalone-console.mp4": "0d723880c9bbdee67ad0c708038ebfc07a25391b2f409d0f584e85e295fd4ac8",
+    "evidence/standalone-edge.json": "4c95f65ba2934ee6a3784cb426faba2d4f740d75704b34ed880d04def16557ad",
+    "evidence/standalone-second-site.json": "bbbe1310018d2ad46ef27661e527618670ea2a8034376bfd31f5ca2e9750b6ac",
+    "evidence/standalone-restore-check.json": "7120822c7a20c202afbb356a527159ca70136f3f606d4257c9143db97429496b",
+    "evidence/standalone-log-check.json": "fc12a80079517f12c4daa14b89ff7d02fa8767c1a41bf3354b07fd4f362d3bd7",
+    "dist/care_labconnect-0.2.0-py3-none-any.whl": "b11b7ac6592d993dd03d2e3ed4f9a20f092ade418fb76481dfefa5c587d3078a",
+    "dist/labconnect-agent-linux-amd64": "042cfab330dd2d4cffb80b79d0575120886d6cdb6a0d7a5caa5f541b2716e6ed",
+    "dist/labconnect-agent-linux-amd64.zip": "b674747a74f51934f5c4965cf981da922a097ad4dc493de98c01daffe5867c0c",
+    "dist/labconnect-agent-windows-amd64.exe": "93783190795e78e4c2694011a0d63a6e656fe66c32e5ac935fb93d2e54c053ec",
+    "dist/labconnect-agent-windows-amd64.zip": "8146e7c39062fa1c390c57cd871ee7c8276e3f924264b23de490b4a91b1737e7",
+    "dist/SHA256SUMS-agent": "677cd1d8d577c10db706b1e6ed4a2badfa131cebe8235d3054eb46c1b519384f",
+    "deploy/standalone/requirements.lock": "c41b2d9e5386e9dcb49aaedbde12c03c0c50cc2fb275dce90f85d4554ea255cd",
+    "frontend/package-lock.json": "7716da6ed40b5bbd14f1f21378260da8ab8813686180a70a8b0b52ec666e658c",
+    "agent/go.sum": "d2b46387aede032cf8ac1dbe855eb9e106997c7cfef52c280086facf1533c7fc"
+  },
+  "finished_at": "2026-12-06T14:38:22.435285+00:00",
+  "elapsed_seconds": 454.488
+}

@@ -1,0 +1,11 @@
+{
+  "status": "pass",
+  "distribution": "care-labconnect",
+  "version": "0.2.0",
+  "isolated_wheel_install": true,
+  "cli_django_check": "pass",
+  "care_package_present": false,
+  "migration_and_profile_resources": "pass",
+  "gateway_route_resolution": "pass",
+  "compiled_console_served": true
+}

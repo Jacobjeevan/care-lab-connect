@@ -10,6 +10,7 @@ import { Check, KeyRound, Plus } from "lucide-react";
 import {
   type Action,
   careRequest,
+  catalogPath,
   type Dashboard,
   type Definition,
   type Device,
@@ -49,7 +50,7 @@ import chem from "../../profiles/chem-astm-v1.json";
 const profiles = [cbc, chem];
 const directions = ["results", "query", "push"] as const;
 type Direction = (typeof directions)[number];
-type SetupProps = { data: Dashboard; act: Action };
+type SetupProps = { data: Dashboard; act: Action; operatorId?: string };
 
 function formValues(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
@@ -154,7 +155,7 @@ export function MappingApprovals({
           limit: "50",
         });
         const result = await careRequest<{ results: Definition[] }>(
-          `/api/v1/observation_definition/?${params}`,
+          catalogPath(facility, "definitions") + "?" + params,
           { signal: controller.signal },
         );
         setDefinitions(result.results);
@@ -676,7 +677,9 @@ function Activation({
   device,
   demo,
   act,
+  operatorId,
 }: {
+  operatorId?: string;
   device: Device;
   demo: boolean;
   act: Action;
@@ -748,7 +751,13 @@ function Activation({
             <TextField title="Model" readOnly value={profile.model} />
             <TextField title="Firmware" readOnly value={profile.firmware} />
             <TextField title="Host mode" name="host_mode" required />
-            <TextField title="Approver CARE user ID" name="approver" required />
+            <TextField
+              title="Approver user ID"
+              name="approver"
+              defaultValue={operatorId}
+              readOnly={!!operatorId}
+              required
+            />
             <TextField title="Sign-off date" type="date" name="date" required />
             <TextField
               title="Signed record (HTTPS or URN)"
@@ -808,7 +817,7 @@ function Activation({
   );
 }
 
-function Commissioning({ data, act }: SetupProps) {
+function Commissioning({ data, act, operatorId }: SetupProps) {
   const [deviceId, setDeviceId] = useState(data.devices[0]?.id ?? "");
   const device = data.devices.find((d) => d.id === deviceId);
   const verifiedId = useId();
@@ -906,7 +915,12 @@ function Commissioning({ data, act }: SetupProps) {
             </Table>
           )}
           {data.permissions.approve && device.commissioning?.connection_ok && (
-            <Activation device={device} act={act} demo={data.demo} />
+            <Activation
+              device={device}
+              act={act}
+              demo={data.demo}
+              operatorId={operatorId}
+            />
           )}
           {data.permissions.manage && (
             <div className="border-t pt-4">
@@ -983,12 +997,12 @@ function ProfileHolds({ data, act }: SetupProps) {
   );
 }
 
-export function FacilitySetup({ data, act }: SetupProps) {
+export function FacilitySetup({ data, act, operatorId }: SetupProps) {
   return (
     <div className="min-w-0 space-y-5">
       <Gateways data={data} act={act} />
       {data.permissions.manage && <BindInstrument data={data} act={act} />}
-      <Commissioning data={data} act={act} />
+      <Commissioning data={data} act={act} operatorId={operatorId} />
       {data.permissions.manage && <ProfileHolds data={data} act={act} />}
     </div>
   );

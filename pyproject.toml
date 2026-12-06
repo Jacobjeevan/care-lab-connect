@@ -4,15 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "care-labconnect"
-version = "0.1.0"
-description = "Facility-scoped instrument connectivity for CARE laboratories"
+version = "0.2.0"
+description = "Standalone laboratory instrument connectivity for the CARE HTTP API"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 license = "MIT"
-dependencies = ["Django==6.0", "djangorestframework==3.16.1", "jsonschema==4.25.1", "celery==5.6.0", "requests==2.33.0"]
+dependencies = ["Django==6.0", "djangorestframework==3.16.1", "jsonschema==4.25.1", "requests==2.33.0", "gunicorn==23.0.0", "psycopg[binary]==3.3.2", "django-environ==0.12.0"]
+
+[project.optional-dependencies]
+legacy = ["celery==5.6.0"]
+
+[project.scripts]
+labconnect-server = "lc_server.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["labconnect*", "profiles*"]
+include = ["labconnect*", "profiles*", "lc_server*", "standalone*"]
 
 [tool.setuptools.package-data]
 profiles = ["*.json", "sites/*.json"]

@@ -7,13 +7,18 @@
     "node": "24.x"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "npm run build:standalone",
     "check": "tsc --noEmit && eslint src && prettier --check src tests scripts *.ts *.mjs *.json",
     "test": "node --experimental-strip-types --test tests/presentation.test.ts",
-    "test:operator": "node tests/operator.mjs",
+    "test:operator": "node tests/standalone.mjs",
     "care-ui:sync": "node --use-env-proxy scripts/sync-care-ui.mjs",
     "care-ui:verify": "node --use-env-proxy scripts/sync-care-ui.mjs --check",
-    "notices": "node scripts/notices.mjs"
+    "notices": "node scripts/notices.mjs",
+    "dev": "vite",
+    "build:standalone": "vite build",
+    "build:federated": "vite build --config vite.federation.config.ts",
+    "test:standalone": "node tests/standalone.mjs",
+    "test:operator:federated": "node tests/operator.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.6.0",

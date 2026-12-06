@@ -109,59 +109,8 @@ export interface Definition {
   method?: { code: string } | null;
   code?: { system: string; code: string };
 }
-declare global {
-  interface Window {
-    CARE_API_URL?: string;
-  }
-}
-
-export async function careRequest<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const token = window.localStorage.getItem("care_access_token");
-  if (!token) throw new Error("Your CARE session has ended. Sign in again.");
-  const response = await fetch(
-    new URL(path, window.CARE_API_URL || window.location.origin),
-    {
-      ...options,
-      cache: "no-store",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-      },
-    },
-  );
-  if (!response.ok) {
-    if (response.status === 403)
-      throw new Error(
-        "Your CARE role cannot perform this action at this facility.",
-      );
-    if (response.status === 401)
-      throw new Error("Your CARE session has expired. Sign in again.");
-    const data = await response.json().catch(() => ({}));
-    const detail =
-      data.detail ??
-      data.error ??
-      data.code ??
-      (Array.isArray(data)
-        ? data[0]
-        : Object.values(data).find(
-            (v): v is string[] => Array.isArray(v) && typeof v[0] === "string",
-          )?.[0]);
-    throw new Error(
-      typeof detail === "string"
-        ? detail.replaceAll("_", " ")
-        : `CARE could not complete the request (HTTP ${response.status}). Refresh and try again.`,
-    );
-  }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
-}
-export function facilityPath(facility: string, resource: string) {
-  return `/api/labconnect/v1/facilities/${encodeURIComponent(facility)}/${resource}`;
-}
+export { careRequest, catalogPath } from "#transport";
+export { facilityPath } from "./http";
 export type Action = (
   path: string,
   payload: Record<string, unknown>,

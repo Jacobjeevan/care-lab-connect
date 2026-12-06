@@ -1,0 +1,16 @@
+{
+  "build_sha256": {
+    "labconnect-agent-linux-amd64": "042cfab330dd2d4cffb80b79d0575120886d6cdb6a0d7a5caa5f541b2716e6ed",
+    "labconnect-agent-linux-amd64.zip": "b674747a74f51934f5c4965cf981da922a097ad4dc493de98c01daffe5867c0c",
+    "labconnect-agent-windows-amd64.exe": "93783190795e78e4c2694011a0d63a6e656fe66c32e5ac935fb93d2e54c053ec",
+    "labconnect-agent-windows-amd64.zip": "8146e7c39062fa1c390c57cd871ee7c8276e3f924264b23de490b4a91b1737e7"
+  },
+  "command": "python -m tests.standalone_acceptance.enrollment",
+  "consumed_code_replay": 403,
+  "manager_revocation": "pass",
+  "packaged_cli_session_csrf": "pass",
+  "private_exclusive_output": "pass",
+  "restart_after_removing_enrollment_file": "pass",
+  "status": "pass",
+  "tls_gateway_contract": 1
+}

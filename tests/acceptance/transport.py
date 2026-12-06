@@ -76,7 +76,7 @@ class RelayHandler(BaseHTTPRequestHandler):
 
 
 class Relay:
-    def __init__(self, directory):
+    def __init__(self, directory, backend_url=None):
         self.cert = directory / "ca.pem"
         key = directory / "key.pem"
         subprocess.run(
@@ -108,7 +108,7 @@ class Relay:
         tls.load_cert_chain(self.cert, key)
         self.server = RelayServer(("127.0.0.1", 0), RelayHandler)
         self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
-        self.server.backend = urlsplit(os.environ["CARE_URL"])
+        self.server.backend = urlsplit(backend_url or os.environ["CARE_URL"])
         self.online = self.server.online = threading.Event()
         self.online.set()
         self.server.before_confirm = threading.Event()

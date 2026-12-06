@@ -1,0 +1,45 @@
+x-runtime: &runtime
+  image: care-labconnect-server:0.2.0
+  build:
+    context: ../..
+    dockerfile: deploy/standalone/Dockerfile
+  env_file: ${LABCONNECT_ENV_FILE:?Set LABCONNECT_ENV_FILE to an absolute private environment file}
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp"]
+
+services:
+  db:
+    image: postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: labconnect
+      POSTGRES_DB: labconnect
+      POSTGRES_PASSWORD: ${LABCONNECT_POSTGRES_PASSWORD:?Use the private environment file with --env-file}
+    volumes: ["labdata:/var/lib/postgresql/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labconnect -d labconnect"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *runtime
+    command: ["labconnect-server", "migrate", "--noinput"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+  web:
+    <<: *runtime
+    ports: ["127.0.0.1:${LABCONNECT_PORT:-8000}:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    <<: *runtime
+    command: ["labconnect-server", "labconnect_worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+volumes:
+  labdata: {}

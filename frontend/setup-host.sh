@@ -10,5 +10,5 @@ if [[ ! -d "$upstream/.git" ]]; then
   git -C "$upstream" checkout --detach FETCH_HEAD
 fi
 [[ "$(git -C "$upstream" rev-parse HEAD)" = "$pin" ]] || { echo "Unexpected CARE frontend revision at $upstream" >&2; exit 1; }
-(cd "$frontend" && npm ci --no-fund --no-audit && npm run build)
+(cd "$frontend" && npm ci --no-fund --no-audit && npm run build:federated)
 (cd "$upstream" && npm ci --no-fund --no-audit && REACT_CARE_API_URL= REACT_ENABLED_APPS='ohcnetwork/labconnect@/plugs/labconnect/assets/remoteEntry.js' REACT_RECAPTCHA_SITE_KEY= npm run build)

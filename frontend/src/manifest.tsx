@@ -9,7 +9,14 @@ export default {
       facilityId,
     }: {
       facilityId: string;
-    }) => <LabConsole key={facilityId} facility={facilityId} />,
+    }) => (
+      <LabConsole
+        key={facilityId}
+        facility={facilityId}
+        careWebOrigin={window.location.origin}
+        title="Lab Connect | Care"
+      />
+    ),
   },
   navItems: [
     {

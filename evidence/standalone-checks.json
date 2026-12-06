@@ -1,0 +1,266 @@
+{
+  "started_at": "2026-12-06T14:34:56.061097+00:00",
+  "checks": {
+    "format": {
+      "command": [
+        "uvx",
+        "--from",
+        "ruff==0.14.14",
+        "ruff",
+        "format",
+        "--check",
+        "standalone",
+        "lc_server",
+        "tests/standalone_acceptance",
+        "labconnect/ledger.py",
+        "deploy/standalone",
+        "scripts/standalone_container.py",
+        "scripts/standalone_log_check.py",
+        "scripts/standalone_openapi.py",
+        "scripts/standalone_release.py",
+        "scripts/standalone_restore_check.py",
+        "scripts/standalone_verify.py",
+        "tests/test_standalone_auth.py",
+        "tests/test_standalone_clinical.py",
+        "tests/test_standalone_control.py"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.05
+    },
+    "lint": {
+      "command": [
+        "uvx",
+        "--from",
+        "ruff==0.14.14",
+        "ruff",
+        "check",
+        "standalone",
+        "lc_server",
+        "tests/standalone_acceptance",
+        "labconnect/ledger.py",
+        "deploy/standalone",
+        "scripts/standalone_container.py",
+        "scripts/standalone_log_check.py",
+        "scripts/standalone_openapi.py",
+        "scripts/standalone_release.py",
+        "scripts/standalone_restore_check.py",
+        "scripts/standalone_verify.py",
+        "tests/test_standalone_auth.py",
+        "tests/test_standalone_clinical.py",
+        "tests/test_standalone_control.py"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.04
+    },
+    "types": {
+      "command": [
+        "uvx",
+        "--from",
+        "mypy==1.19.1",
+        "mypy",
+        "--python-executable",
+        "/workspace/lab-connect/.standalone-venv/bin/python",
+        "--ignore-missing-imports",
+        "--explicit-package-bases",
+        "--follow-imports=skip",
+        "--check-untyped-defs",
+        "standalone",
+        "lc_server",
+        "tests/standalone_acceptance",
+        "labconnect/ledger.py",
+        "deploy/standalone",
+        "scripts/standalone_container.py",
+        "scripts/standalone_log_check.py",
+        "scripts/standalone_openapi.py",
+        "scripts/standalone_release.py",
+        "scripts/standalone_restore_check.py",
+        "scripts/standalone_verify.py",
+        "tests/test_standalone_auth.py",
+        "tests/test_standalone_clinical.py",
+        "tests/test_standalone_control.py"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.76
+    },
+    "standalone-registration": {
+      "command": [
+        "python",
+        "-m",
+        "django",
+        "check"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.74
+    },
+    "independent-runtime": {
+      "command": [
+        "python",
+        "-c",
+        "import django,importlib.util; django.setup(); from django.apps import apps; assert not apps.is_installed('labconnect') and apps.is_installed('standalone'); assert importlib.util.find_spec('care') is None and importlib.util.find_spec('config') is None"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.32
+    },
+    "migration-drift": {
+      "command": [
+        "python",
+        "-m",
+        "django",
+        "makemigrations",
+        "--check",
+        "--dry-run"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.56
+    },
+    "schema": {
+      "command": [
+        "python",
+        "scripts/standalone_openapi.py",
+        "--check"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.59
+    },
+    "django": {
+      "command": [
+        "python",
+        "-m",
+        "django",
+        "test",
+        "--keepdb",
+        "--noinput",
+        "tests.test_standalone_auth",
+        "tests.test_standalone_clinical",
+        "tests.test_standalone_control"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 7.63
+    },
+    "protocol": {
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/protocol",
+        "-v"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.13
+    },
+    "go-format": {
+      "command": [
+        "bash",
+        "-ec",
+        "test -z \"$(gofmt -l .)\""
+      ],
+      "cwd": "agent",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.01
+    },
+    "go-vet": {
+      "command": [
+        "go",
+        "vet",
+        "./..."
+      ],
+      "cwd": "agent",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.19
+    },
+    "go-race": {
+      "command": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "./..."
+      ],
+      "cwd": "agent",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 3.2
+    },
+    "console-check": {
+      "command": [
+        "npm",
+        "run",
+        "check"
+      ],
+      "cwd": "frontend",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 6.72
+    },
+    "console-unit": {
+      "command": [
+        "npm",
+        "test"
+      ],
+      "cwd": "frontend",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.26
+    },
+    "console-build": {
+      "command": [
+        "npm",
+        "run",
+        "build:standalone"
+      ],
+      "cwd": "frontend",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 3.61
+    },
+    "notices": {
+      "command": [
+        "npm",
+        "run",
+        "notices",
+        "--",
+        "--check"
+      ],
+      "cwd": "frontend",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.16
+    },
+    "server-wheel": {
+      "command": [
+        "uv",
+        "build",
+        "--wheel",
+        "--out-dir",
+        "dist"
+      ],
+      "cwd": ".",
+      "exit_code": 0,
+      "status": "pass",
+      "seconds": 0.78
+    }
+  },
+  "finished_at": "2026-12-06T14:35:21.822163+00:00"
+}

@@ -1,65 +1,28 @@
 SHELL := /bin/bash
-.SHELLFLAGS := -eu -o pipefail -c
-.ONESHELL:
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help setup start seed demo interactive test acceptance verify schema build-agent stop teardown
+.PHONY: help setup start stock seed demo interactive test acceptance verify schema build-agent stop teardown
 
 help:
-	@echo 'setup  start  seed  demo  interactive  test  acceptance  verify  schema  build-agent  stop  teardown'
+	@echo 'Standalone lab: make demo, make interactive, make verify, make teardown'
+	@echo 'Existing CARE site: see docs/standalone.md'
 
-setup:
-	source deploy/env.sh
-	bash scripts/setup.sh
-	bash scripts/go-toolchain.sh
-	bash frontend/setup-host.sh
+setup stock seed schema build-agent stop teardown:
+	@bash deploy/standalone/run.sh $@
+
+test: setup build-agent
+	@bash deploy/standalone/run.sh test
 
 start:
-	source deploy/env.sh
-	docker compose up -d --wait
-	python scripts/service.py start terminology api worker
-	python scripts/wait_ready.py
+	@bash deploy/standalone/run.sh service
 
-seed: start
-	source deploy/env.sh
-	python -m tests.acceptance.seed
+demo: setup stock seed build-agent start
+	@bash deploy/standalone/run.sh acceptance
 
-build-agent:
-	source deploy/env.sh
-	bash deploy/agent/build.sh
+interactive: setup stock seed build-agent start
+	@bash deploy/standalone/run.sh interactive
 
-demo: acceptance
-	source deploy/env.sh
-	python scripts/service.py start ui
+acceptance: build-agent start
+	@bash deploy/standalone/run.sh acceptance
 
-schema:
-	source deploy/env.sh
-	python scripts/openapi.py --check
-
-test:
-	source deploy/env.sh
-	python scripts/verify.py
-
-acceptance: start build-agent
-	source deploy/env.sh
-	python -m tests.acceptance.run
-	python scripts/service.py start ui
-	npm --prefix frontend run test:operator -- --record
-	python -m tests.acceptance.site_config
-	python scripts/check_logs.py
-	python scripts/restore_check.py
-
-interactive: seed build-agent
-	source deploy/env.sh
-	python scripts/service.py start ui
-	python -m tests.acceptance.run --interactive
-
-verify: setup test acceptance
-
-stop:
-	source deploy/env.sh
-	python scripts/service.py stop ui api worker terminology
-	docker compose stop
-
-teardown:
-	bash scripts/teardown.sh
+verify: setup stock seed build-agent start test acceptance

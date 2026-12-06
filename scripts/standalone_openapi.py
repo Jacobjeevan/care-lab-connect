@@ -1,0 +1,503 @@
+"""Build or verify the standalone Lab Connect API contract against the running app's route definitions."""
+
+import argparse
+import importlib
+import json
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft4Validator
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "contracts/standalone-openapi-v1.json"
+PREFIX = "/api/labconnect/v1/"
+FACILITY = PREFIX + "facilities/{facility_id}/"
+UUID = "00000000-0000-4000-8000-000000000031"
+
+STRING = {"type": "string"}
+UUID_FIELD = {**STRING, "format": "uuid"}
+BOOL = {"type": "boolean"}
+CSRF: dict[str, list[str]] = {"CsrfCookie": [], "CsrfHeader": []}
+SESSION: dict[str, list[str]] = {"OperatorSession": []}
+CLINICAL_ROLES = {
+    "aliases": "approve",
+    "tube-links": "approve",
+    "routes": "approve",
+    "cases": "review",
+    "decision": "review",
+    "provenance": "read",
+    "tube": "read",
+    "orders": "approve",
+    "orders/{order_id}": "approve",
+    "panels/{slug}": "approve",
+}
+
+
+def setup():
+    # URL resolution and serializer inspection are offline. Use an inert database URL
+    # so generating a contract never needs credentials for a running installation.
+    sys.path.insert(0, str(ROOT))
+    os.environ.update(
+        DJANGO_SETTINGS_MODULE="lc_server.settings",
+        LABCONNECT_SECRET_KEY=secrets.token_urlsafe(48),
+        LABCONNECT_DATABASE_URL="postgresql://schema.invalid/labconnect",
+        LABCONNECT_TENANT="contract",
+        LABCONNECT_FACILITY_ID=UUID,
+        CARE_WEB_URL="https://care.example.org",
+    )
+    import django
+
+    django.setup()
+
+
+def obj(properties, required=()):
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(required or properties),
+    }
+
+
+def ref(name):
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+def json_response(description, schema, example=None):
+    media = {"schema": schema}
+    if example is not None:
+        media["example"] = example
+    return {"description": description, "content": {"application/json": media}}
+
+
+def error_response(detail):
+    return json_response(detail, ref("Error"), {"detail": detail})
+
+
+def registered(patterns, prefix="/"):
+    from django.urls import URLResolver
+
+    for pattern in patterns:
+        route = str(pattern.pattern)
+        if isinstance(pattern, URLResolver):
+            yield from registered(pattern.url_patterns, prefix + route)
+        elif (prefix + route).startswith(PREFIX) or prefix + route == "/health/":
+            if route.startswith("^"):
+                match = re.fullmatch(r"\^\(\?P<kind>([\w|-]+)\)/\$", route)
+                if not match:
+                    raise ValueError(f"Unsupported API regex {prefix}{route}")
+                names = [prefix + value + "/" for value in match[1].split("|")]
+            else:
+                names = [prefix + route]
+            for name in names:
+                yield re.sub(r"<(?:uuid|slug):(\w+)>", r"{\1}", name), pattern
+
+
+def auth_paths():
+    schemas = {
+        "Permissions": obj(
+            {role: BOOL for role in ("read", "review", "approve", "manage")}
+        ),
+        "Session": obj(
+            {
+                "authenticated": BOOL,
+                "csrf_token": STRING,
+                **{
+                    key: {**STRING, "nullable": True}
+                    for key in ("username", "facility_name", "tenant")
+                },
+                **{
+                    key: {**UUID_FIELD, "nullable": True}
+                    for key in ("operator_id", "facility_id")
+                },
+                "care_web_url": {**STRING, "format": "uri", "nullable": True},
+                "permissions": ref("Permissions"),
+            }
+        ),
+        "Login": obj(
+            {
+                "username": {**STRING, "minLength": 1},
+                "password": {
+                    **STRING,
+                    "minLength": 1,
+                    "format": "password",
+                    "writeOnly": True,
+                },
+            }
+        ),
+        "Error": {"oneOf": [{"type": "object"}, {"type": "array", "items": STRING}]},
+    }
+    paths = {}
+    for name, method, summary, security in [
+        (
+            "session",
+            "get",
+            "Bootstrap CSRF and read the signed-in local operator's current facility grants.",
+            [],
+        ),
+        (
+            "login",
+            "post",
+            "Sign in with a local operator account and rotate the session and CSRF credentials.",
+            [CSRF],
+        ),
+        (
+            "logout",
+            "post",
+            "End this browser session and return the anonymous session envelope.",
+            [CSRF],
+        ),
+    ]:
+        op: dict[str, Any] = {
+            "operationId": f"standalone-{name}",
+            "tags": ["Operator session"],
+            "summary": summary,
+            "security": security,
+            "responses": {
+                "200": json_response(
+                    "Current session with a masked CSRF token.", ref("Session")
+                )
+            },
+        }
+        if name == "session":
+            op["description"] = (
+                "An anonymous response returns null identity and facility fields. Retain the same-origin cookies and send csrf_token as X-CSRFToken for a write."
+            )
+        else:
+            op["responses"]["403"] = error_response(
+                "CSRF cookie, token or origin check failed."
+            )
+        if name == "login":
+            op["requestBody"] = {
+                "required": True,
+                "content": {"application/json": {"schema": ref("Login")}},
+            }
+            for code, detail in {
+                "400": "Missing credentials or invalid JSON.",
+                "401": "Local credentials or facility access denied.",
+                "415": "Submit application/json.",
+            }.items():
+                op["responses"][code] = error_response(detail)
+        paths[PREFIX + "auth/" + name + "/"] = {method: op}
+    return schemas, paths
+
+
+def catalogs():
+    """Stock CARE definitions are passed through; describe the fields consumed by the console."""
+    coding = obj(
+        {"system": STRING, "code": STRING, "display": STRING}, ("system", "code")
+    )
+    row = obj(
+        {
+            "id": UUID_FIELD,
+            "title": STRING,
+            "slug": STRING,
+            "status": STRING,
+            "code": coding,
+            "method": {**coding, "nullable": True},
+            "permitted_unit": {**coding, "nullable": True},
+        },
+        ("id", "title", "slug", "status", "code"),
+    )
+    order = obj(
+        {
+            "id": UUID_FIELD,
+            "title": STRING,
+            "activity_definition": {**obj({"slug": STRING}), "nullable": True},
+        }
+    )
+    requirement = obj({"id": UUID_FIELD, "title": STRING})
+
+    def page(item):
+        return obj({"results": {"type": "array", "items": item}})
+
+    routes = [
+        (
+            "definitions/",
+            "lc-definitions",
+            "Search this facility's stock CARE observation definitions.",
+            page(row),
+        ),
+        (
+            "clinical/orders/",
+            "standalone-clinical-orders",
+            "List active stock CARE orders for this encounter.",
+            page(order),
+        ),
+        (
+            "clinical/orders/{order_id}/",
+            "standalone-clinical-order",
+            "Read a stock CARE order for tube routing.",
+            order,
+        ),
+        (
+            "clinical/panels/{slug}/",
+            "standalone-clinical-panel",
+            "Read the ordered observation requirements for this facility's panel.",
+            obj(
+                {
+                    "observation_result_requirements": {
+                        "type": "array",
+                        "items": requirement,
+                    }
+                }
+            ),
+        ),
+    ]
+    paths = {}
+    for route, name, summary, response in routes:
+        path = FACILITY + route
+        parameters = [
+            {
+                "in": "path",
+                "name": key,
+                "required": True,
+                "schema": STRING if key == "slug" else UUID_FIELD,
+            }
+            for key in re.findall(r"\{(\w+)\}", path)
+        ]
+        if route == "definitions/":
+            parameters.append(
+                {"in": "query", "name": "title", "schema": {**STRING, "maxLength": 160}}
+            )
+        if route == "clinical/orders/":
+            parameters.append(
+                {
+                    "in": "query",
+                    "name": "encounter",
+                    "required": True,
+                    "schema": UUID_FIELD,
+                }
+            )
+        paths[path] = {
+            "get": {
+                "operationId": name,
+                "summary": summary,
+                "parameters": parameters,
+                "responses": {
+                    "200": json_response("Facility catalog results.", response)
+                },
+            }
+        }
+    return paths
+
+
+def refresh_input(operation, schemas, views, clinical):
+    from rest_framework.schemas.openapi import AutoSchema
+
+    from labconnect import inputs
+
+    body = operation.get("requestBody")
+    if not body:
+        return
+    media = body["content"]["application/json"]
+    name = media["schema"]["$ref"].split("/")[-1]
+    if name == "Login":
+        return
+    cls = getattr(inputs, name, None)
+    if cls is None:
+        cls = getattr(clinical, name, None)
+    if cls is None:
+        raise ValueError(f"Missing input serializer for {name}")
+    action = operation["operationId"]
+    if action.startswith("lc-edge-"):
+        edge_cls = {
+            "enroll": inputs.Enrollment,
+            "config": inputs.ConfigInput,
+            **views.EDGE_INPUTS,
+        }[action.removeprefix("lc-edge-")]
+        if edge_cls is not cls:
+            raise ValueError(f"Wrong serializer for {action}")
+    instance = cls(data=media["example"])
+    if not instance.is_valid():
+        raise ValueError(f"{name} example fails live serializer: {instance.errors}")
+    schema = AutoSchema().map_serializer(cls())
+    if issubclass(cls, inputs.Input):
+        schema["additionalProperties"] = False
+    for field, definition in cls().fields.items():
+        if isinstance(definition, inputs.Wire):
+            schema["properties"][field].update(
+                format="byte", maxLength=definition.max_length
+            )
+    schemas[name] = schema
+
+
+def install_scopes(path, pattern, method, op, views):
+    action = pattern.default_args.get("action")
+    if "/edge/" in path:
+        op["security"] = [] if action == "enroll" else [{"Gateway": []}]
+        op["tags"] = ["Gateway"]
+    elif path.startswith(FACILITY):
+        clinical = "/clinical/" in path
+        if clinical:
+            segment = path.removeprefix(FACILITY + "clinical/").rstrip("/")
+            role = CLINICAL_ROLES[
+                "decision" if segment.startswith("cases/") else segment
+            ]
+        else:
+            role = views.ACCESS[action]
+        op["x-operator-role"] = role
+        op["security"] = [{**SESSION, **(CSRF if method == "post" else {})}]
+        op["tags"] = ["Clinical review" if clinical else "Facility operations"]
+        for status, detail in {
+            "400": "Invalid request.",
+            "403": "Local session, facility grant or CSRF check failed.",
+            "404": "No matching scoped resource.",
+        }.items():
+            op["responses"].setdefault(status, error_response(detail))
+    if (
+        action
+        in {
+            "query",
+            "lease",
+            "confirm",
+            "send",
+            "rerun",
+            "refresh",
+            "mappings",
+            "definitions",
+        }
+        or "/clinical/" in path
+    ):
+        op["responses"]["503"] = error_response(
+            "CARE could not confirm the current clinical state."
+        )
+
+
+def build():
+    from django.conf import settings
+    from django.urls import get_resolver, resolve
+
+    from standalone import views
+
+    # The two deployments intentionally share the edge v1 contract and existing
+    # facility-operation shapes. Reuse the checked-in public examples and validate
+    # each request example against the serializer loaded by the standalone service.
+    shared = json.loads((ROOT / "contracts/openapi-v1.json").read_text())["paths"]
+    schemas, new_paths = auth_paths()
+    new_paths.update(catalogs())
+    new_paths["/health/"] = {
+        "get": {
+            "operationId": "standalone-health",
+            "tags": ["Service"],
+            "summary": "Read the process liveness marker.",
+            "security": [],
+            "responses": {
+                "200": json_response(
+                    "The web process is responding.",
+                    obj({"service": STRING, "mode": STRING}),
+                    {"service": "care-lab-connect", "mode": "standalone"},
+                )
+            },
+        }
+    }
+    paths = {}
+    for path, pattern in registered(get_resolver().url_patterns):
+        if path in paths:
+            raise ValueError(f"Duplicate API route {path}")
+        src = new_paths.get(path) or shared.get(path)
+        if src is None:
+            raise ValueError(f"Undocumented route {path}")
+        concrete = re.sub(r"\{\w+\}", UUID, path.replace("{profile}", "cbc-hl7-v1"))
+        if resolve(concrete).func != pattern.callback:
+            raise ValueError(f"Cannot resolve {path} to its own registered view")
+        clinical = None
+        if "/clinical/" in path:
+            clinical = importlib.import_module(pattern.callback.__module__)
+        if pattern.callback == views.operator:
+            action = pattern.default_args["action"]
+            allowed = {
+                "get" if action in {"dashboard", "raw", "definitions"} else "post"
+            }
+        elif hasattr(pattern.callback, "cls"):
+            allowed = set(pattern.callback.cls.http_method_names) & {
+                "get",
+                "post",
+                "patch",
+                "put",
+                "delete",
+            }
+        else:
+            allowed = (
+                {"get"}
+                if path == "/health/" or path.endswith("/auth/session/")
+                else {"post"}
+            )
+        if set(src) != allowed:
+            raise ValueError(f"{path} documents {list(src)}, view allows {allowed}")
+        for method, op in src.items():
+            refresh_input(op, schemas, views, clinical)
+            install_scopes(path, pattern, method, op, views)
+        paths[path] = src
+    if set(paths) != set(shared) | set(new_paths):
+        missing = sorted((set(shared) | set(new_paths)) - set(paths))
+        raise ValueError(f"Public API paths missing from standalone router: {missing}")
+    out: dict[str, Any] = {
+        "openapi": "3.0.3",
+        "info": {
+            "version": "1.0.0",
+            "title": "Lab Connect standalone HTTP API",
+            "description": "A facility-isolated service with local operator sessions and gateway credentials. A receipt acknowledges durable custody in Lab Connect's private database. Clinical posting uses a separate outbound stock CARE JWT session.",
+        },
+        "components": {
+            "schemas": schemas,
+            "securitySchemes": {
+                "OperatorSession": {
+                    "type": "apiKey",
+                    "in": "cookie",
+                    "name": settings.SESSION_COOKIE_NAME,
+                },
+                "CsrfCookie": {
+                    "type": "apiKey",
+                    "in": "cookie",
+                    "name": settings.CSRF_COOKIE_NAME,
+                },
+                "CsrfHeader": {"type": "apiKey", "in": "header", "name": "X-CSRFToken"},
+                "Gateway": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "Gateway-scoped opaque credential issued by single-use enrollment.",
+                },
+            },
+        },
+        "paths": paths,
+    }
+    Draft4Validator(
+        json.loads((ROOT / "tests/schema/openapi-3.0-2024-10-18.json").read_text())
+    ).validate(out)
+    ids = set()
+    for path, operations in paths.items():
+        for operation in operations.values():
+            if operation["operationId"] in ids:
+                raise ValueError(f"Duplicate operation ID at {path}")
+            ids.add(operation["operationId"])
+            for requirement in operation["security"]:
+                if not set(requirement) <= set(out["components"]["securitySchemes"]):
+                    raise ValueError(f"Unknown security scheme at {path}")
+    for reference in re.findall(
+        r'"\$ref": "#/components/schemas/([^"]+)"', json.dumps(out)
+    ):
+        if reference not in schemas:
+            raise ValueError(f"Missing schema component {reference}")
+    return json.dumps(out, indent=2, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="Fail if the checked-in version differs."
+    )
+    args = parser.parse_args()
+    setup()
+    content = build()
+    if args.check:
+        if not OUTPUT.exists() or OUTPUT.read_text() != content:
+            sys.exit(
+                "Standalone schema differs. Run python scripts/standalone_openapi.py and review the changes."
+            )
+    else:
+        OUTPUT.write_text(content)
+    print(f"Verified {len(json.loads(content)['paths'])} registered standalone paths.")

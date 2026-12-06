@@ -1,0 +1,8 @@
+{
+  "status": "pass",
+  "private_tables_compared": 27,
+  "verified_receipt_hashes": 26,
+  "verified_source_to_care_observation_links": 15,
+  "verified_stock_care_reports": 7,
+  "checked_at": "2026-12-06T14:38:21.992502+00:00"
+}

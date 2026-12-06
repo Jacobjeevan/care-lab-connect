@@ -1,0 +1,14 @@
+{
+  "status": "pass",
+  "mode": "standalone",
+  "chromium": "156.0.8078.79",
+  "events": [
+    "Signed in with a local Lab Connect operator and opened only the configured tenant and facility",
+    "Navigated all five Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
+    "Searched the facility definition catalog using the middleware's API",
+    "Approved a synthetic short barcode and rescanned it to recover the same CARE tube",
+    "Traced the outbound CBC work item to its recorded haemoglobin value of 14.00 g/dL",
+    "Followed an absolute link into stock CARE, signed in as a separate clinical user, and verified the preliminary diagnostic report",
+    "Confirmed all middleware writes carried CSRF protection, no CARE bearer was sent to Lab Connect, and logout closed the protected deep link"
+  ]
+}

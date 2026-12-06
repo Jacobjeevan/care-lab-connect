@@ -117,7 +117,7 @@ def main():
         UI,
         capture=r"(?:#|ℹ) tests \d+",
     )
-    record("ui-build", ["npm", "run", "build"], ROOT / "frontend")
+    record("ui-build", ["npm", "run", "build:federated"], ROOT / "frontend")
     report["finished_at"] = datetime.now(UTC).isoformat()
     REPORT.write_text(json.dumps(report, indent=2) + "\n")
     return int(any(item["status"] != "pass" for item in report["checks"].values()))

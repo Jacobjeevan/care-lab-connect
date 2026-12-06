@@ -13,3 +13,6 @@ artifacts/
 *.egg-info/
 *.log
 build/
+.standalone-demo/
+.standalone-venv/
+frontend/dist-standalone/

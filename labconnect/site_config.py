@@ -1,8 +1,9 @@
-"""Apply one facility's instrument configuration through the authenticated CARE API."""
+"""Apply one site's instrument configuration with a Lab Connect operator account."""
 
 import argparse
 import getpass
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,7 +20,7 @@ class ConfigError(Exception):
 
 
 class Operator:
-    def __init__(self, origin, token, facility):
+    def __init__(self, origin, facility):
         parts = urlsplit(origin)
         loopback = parts.hostname in {"localhost", "127.0.0.1", "::1"}
         if (
@@ -32,25 +33,51 @@ class Operator:
             or (parts.scheme != "https" and not (loopback and parts.scheme == "http"))
         ):
             raise ConfigError(
-                "Use a CARE HTTPS origin. Loopback HTTP is supported for the demo."
+                "Use an HTTPS origin. Loopback HTTP is supported for the demo."
             )
-        self.base = (
-            origin.rstrip("/") + f"/api/labconnect/v1/facilities/{UUID(facility)}/"
-        )
+        self.facility = str(UUID(facility))
+        self.root = origin.rstrip("/") + "/api/labconnect/v1/"
+        self.base = self.root + f"facilities/{self.facility}/"
         self.session = requests.Session()
-        self.session.headers.update(Authorization="Bearer " + token)
+        self.session.headers.update(Origin=origin.rstrip("/"))
+        self.signed_in = False
+
+    def sign_in(self, username, password):
+        session = self.request(self.root, "auth/session/")
+        self.session.headers.update({"X-CSRFToken": session["csrf_token"]})
+        result = self.request(
+            self.root, "auth/login/", {"username": username, "password": password}
+        )
+        if not result.get("authenticated"):
+            raise ConfigError("The operator login did not return an active session.")
+        self.signed_in = True
+        self.session.headers.update({"X-CSRFToken": result["csrf_token"]})
+        if result.get("facility_id") != self.facility:
+            raise ConfigError(
+                "The manifest facility does not match the operator's installation."
+            )
+
+    def close(self):
+        try:
+            if self.signed_in:
+                self.request(self.root, "auth/logout/", {})
+        finally:
+            self.session.close()
 
     def call(self, route, data=None):
+        return self.request(self.base, route, data)
+
+    def request(self, base, route, data=None):
         response = self.session.request(
             "GET" if data is None else "POST",
-            self.base + route,
+            base + route,
             json=data,
             timeout=(5, 25),
             allow_redirects=False,
         )
         if not 200 <= response.status_code < 300:
             raise ConfigError(
-                f"CARE returned HTTP {response.status_code} for {route}. Check scope, approvals and expected versions."
+                f"HTTP {response.status_code} for {route}. Check credentials, scope, approvals and expected versions."
             )
         return response.json()
 
@@ -58,7 +85,7 @@ class Operator:
 def apply(
     operator, config, stage, *, barcode=None, receipt_id=None, connection_checked=False
 ):
-    """Run one resumable operator action. CARE owns authorization and audit."""
+    """Run one resumable operator action through the facility API."""
     validate_site(config)
     snapshot = operator.call("dashboard/")
     gateway = config["gateway_id"]
@@ -138,7 +165,20 @@ def main(argv=None):
         ],
     )
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--care", help="CARE HTTPS origin")
+    origin = parser.add_mutually_exclusive_group()
+    origin.add_argument(
+        "--labconnect",
+        help="Standalone Lab Connect HTTPS origin (default: LABCONNECT_URL)",
+    )
+    origin.add_argument("--care", help="Legacy plug-in mode only: CARE HTTPS origin")
+    parser.add_argument(
+        "--operator", help="Local Lab Connect username (default: LABCONNECT_OPERATOR)"
+    )
+    parser.add_argument(
+        "--password-file",
+        type=Path,
+        help="Read this operator's local password from a private file. Otherwise prompt.",
+    )
     parser.add_argument(
         "--token-file",
         type=Path,
@@ -155,15 +195,36 @@ def main(argv=None):
                 f"Validated {config['profile']} for facility {config['facility_id']}."
             )
             return 0
-        if not args.care:
-            parser.error("Set --care to the intended CARE origin.")
-        token = (
-            args.token_file.read_text().strip()
-            if args.token_file
-            else getpass.getpass("CARE operator access token: ")
-        )
-        op = Operator(args.care, token, config["facility_id"])
+        url = args.care or args.labconnect or os.getenv("LABCONNECT_URL")
+        if not url:
+            parser.error(
+                "Set --labconnect or LABCONNECT_URL to this site's Lab Connect origin."
+            )
+        if args.care and (args.operator or args.password_file):
+            parser.error("Local operator credentials require --labconnect.")
+        if args.token_file and not args.care:
+            parser.error("--token-file requires legacy plug-in mode (--care).")
+        op = Operator(url, config["facility_id"])
         try:
+            if args.care:
+                token = (
+                    args.token_file.read_text().strip()
+                    if args.token_file
+                    else getpass.getpass("Legacy CARE access token: ")
+                )
+                op.session.headers.update(Authorization="Bearer " + token)
+            else:
+                username = (
+                    args.operator
+                    or os.getenv("LABCONNECT_OPERATOR")
+                    or input("Lab Connect username: ").strip()
+                )
+                password = (
+                    args.password_file.read_text().rstrip("\r\n")
+                    if args.password_file
+                    else getpass.getpass("Lab Connect password: ")
+                )
+                op.sign_in(username, password)
             result = apply(
                 op,
                 config,
@@ -173,7 +234,7 @@ def main(argv=None):
                 connection_checked=args.connection_checked,
             )
         finally:
-            op.session.close()
+            op.close()
         print(json.dumps(result))
         return 0
     except (

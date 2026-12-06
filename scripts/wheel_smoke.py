@@ -4,10 +4,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 root = Path(os.environ["LC_ROOT"])
-(wheel,) = (root / "dist").glob("care_labconnect-*.whl")
+version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+(wheel,) = (root / "dist").glob(f"care_labconnect-{version}-*.whl")
 with tempfile.TemporaryDirectory(dir=os.environ["LC_STATE"]) as target:
     subprocess.run(
         ["uv", "pip", "install", "--target", target, "--no-deps", str(wheel)],

@@ -1,4 +1,6 @@
-# Gateway and operator contract
+# Embedded gateway and operator contract
+
+The independent service uses the [standalone API contract](standalone-contract.md). This page describes the earlier embedded deployment.
 
 CARE loads the installed `labconnect` Django application through `ADDITIONAL_PLUGS`. In backend commit `cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0`, `plugs/manager.py` registers the app, `config/settings/base.py` includes it in Django and `config/urls.py` mounts the plugin's URLconf under `/api/labconnect/`. The v1 endpoint paths and payloads are in the OpenAPI document in `contracts/`. Install the plugin package into the same environment as CARE and its Celery worker. Register `labconnect.reconcile` with Celery beat. See the pinned synthetic deployment settings for an example.
 

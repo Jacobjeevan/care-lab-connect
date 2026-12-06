@@ -24,7 +24,7 @@ export DATABASE_URL="postgres://labconnect:$LABCONNECT_DB_PASSWORD@127.0.0.1:${L
 export REDIS_URL="redis://127.0.0.1:${LABCONNECT_REDIS_PORT:-56389}/0"
 export CELERY_BROKER_URL="$REDIS_URL"
 export DJANGO_SETTINGS_MODULE="deploy.demo_settings"
-export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.1.0"}]'
+export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.2.0"}]'
 export LABCONNECT_TENANT=labconnect-synthetic
 export LABCONNECT_DEMO=True
 export CARE_URL="http://127.0.0.1:9000"

@@ -28,6 +28,19 @@ def run(temp, stages):
     token = temp / "operator.token"
     token.write_text(api.session.headers["Authorization"].split(" ", 1)[1])
     token.chmod(0o600)
+    qualify(
+        temp,
+        stages,
+        api,
+        site,
+        ["--care", os.environ["CARE_URL"], "--token-file", str(token)],
+    )
+
+
+def qualify(
+    temp, stages, api, site, login_args, *, backend_url=None, verify_result=None
+):
+    """Exercise the same released manifest, CLI stages, edge and wire on either installation."""
     gate = api.post(api.lab + "enroll/", {"name": "Second site reference gateway"})
     conf = json.loads((ROOT / "profiles/sites/demo-west.json").read_text())
     port = free_port()
@@ -47,10 +60,7 @@ def run(temp, stages):
                 "labconnect.site_config",
                 action,
                 str(path),
-                "--care",
-                os.environ["CARE_URL"],
-                "--token-file",
-                str(token),
+                *login_args,
                 *args,
             ],
             capture_output=True,
@@ -69,7 +79,7 @@ def run(temp, stages):
     cli("approve-order", fail=True)
     stages.append("binding_replay_and_precommission_hold")
     with contextlib.ExitStack() as stack:
-        relay = Relay(temp)
+        relay = Relay(temp, backend_url=backend_url)
         stack.callback(relay.close)
         edge = Agent(temp, relay, gate["credential"])
         stack.callback(edge.close)
@@ -141,6 +151,8 @@ def run(temp, stages):
             "Second facility did not receive its configured panel",
         )
         stages.append("site_activation_and_native_query")
+        if verify_result:
+            verify_result(port, reply)
 
 
 def main():

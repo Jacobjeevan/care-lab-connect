@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
   sent_unknown: "Outcome unknown",
   acknowledged: "Instrument accepted",
   pending: "Awaiting processing",
-  received: "Received in CARE",
+  received: "Receipt recorded",
   processed: "Processed",
   posted: "Preliminary results posted",
   reconciliation: "Needs reconciliation",

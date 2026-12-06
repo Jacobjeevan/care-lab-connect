@@ -151,7 +151,12 @@ function Metric({
     </Card>
   );
 }
-function orderLink(facility: string, assignment: Assignment) {
+function orderLink(
+  origin: string | null,
+  facility: string,
+  assignment: Assignment,
+) {
+  if (!origin) return null;
   const requests = new Set(
     [
       assignment.service_request_id,
@@ -165,7 +170,8 @@ function orderLink(facility: string, assignment: Assignment) {
     <a
       className="lc-order-link"
       key={id}
-      href={`/facility/${encodeURIComponent(facility)}/service_requests/${encodeURIComponent(id)}`}
+      referrerPolicy="no-referrer"
+      href={`${origin}/facility/${encodeURIComponent(facility)}/service_requests/${encodeURIComponent(id)}`}
     >
       Open CARE order {requests.size > 1 ? i + 1 : ""}
       <ArrowRight size={13} />
@@ -188,7 +194,17 @@ function currentSection(): Section {
   return tabs.find((section) => sectionKey(section) === key) ?? tabs[0];
 }
 
-export function LabConsole({ facility }: { facility: string }) {
+export function LabConsole({
+  facility,
+  careWebOrigin,
+  operatorId,
+  title = "Lab Connect",
+}: {
+  facility: string;
+  careWebOrigin: string | null;
+  operatorId?: string;
+  title?: string;
+}) {
   const [requestedTab, setRequestedTab] = useState<Section>(currentSection);
   const decisionTrigger = useRef<HTMLElement | null>(null);
   const [data, setData] = useState<Dashboard>();
@@ -221,7 +237,9 @@ export function LabConsole({ facility }: { facility: string }) {
       setStamp(new Date().toISOString());
     } catch (e) {
       if (seq === sequence.current) {
-        setError(e instanceof Error ? e.message : "CARE is unreachable.");
+        setError(
+          e instanceof Error ? e.message : "Lab Connect is unreachable.",
+        );
         setData(undefined);
       }
     } finally {
@@ -249,7 +267,7 @@ export function LabConsole({ facility }: { facility: string }) {
       await load();
       return result ?? {};
     } catch (e) {
-      setError(e instanceof Error ? e.message : "CARE is unreachable.");
+      setError(e instanceof Error ? e.message : "Lab Connect is unreachable.");
       return undefined;
     } finally {
       setBusy(false);
@@ -257,7 +275,7 @@ export function LabConsole({ facility }: { facility: string }) {
   };
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Lab Connect | Care";
+    document.title = title;
     const onBack = () => {
       setRequestedTab(currentSection());
       setDecision(undefined);
@@ -268,7 +286,7 @@ export function LabConsole({ facility }: { facility: string }) {
       document.title = previousTitle;
       window.removeEventListener("popstate", onBack);
     };
-  }, []);
+  }, [title]);
 
   const tab =
     requestedTab === "Clinical review" && data && !data.permissions.review
@@ -526,12 +544,7 @@ export function LabConsole({ facility }: { facility: string }) {
                     <h2>Recent receipts</h2>
                   </CardHeader>
                   <Table
-                    heads={[
-                      "Instrument",
-                      "CARE receipt",
-                      "Received",
-                      "Processing",
-                    ]}
+                    heads={["Instrument", "Receipt", "Received", "Processing"]}
                     empty="No result messages received."
                   >
                     {data.receipts.map((r) => (
@@ -605,7 +618,7 @@ export function LabConsole({ facility }: { facility: string }) {
                         <TableRow key={a.id}>
                           <TableCell data-label="Accession">
                             <b className="lc-mono">{a.accession}</b>
-                            {orderLink(facility, a)}
+                            {orderLink(careWebOrigin, facility, a)}
                             {Array.from(
                               new Map(
                                 data.clinical_links
@@ -625,16 +638,19 @@ export function LabConsole({ facility }: { facility: string }) {
                                   l.observation__diagnostic_report__external_id
                                 }
                               >
-                                <a
-                                  key={
-                                    l.observation__diagnostic_report__external_id
-                                  }
-                                  className="lc-order-link"
-                                  href={`/facility/${facility}/patient/${l.observation__patient__external_id}/diagnostic_reports/${l.observation__diagnostic_report__external_id}`}
-                                >
-                                  View CARE report
-                                  <ArrowRight size={13} />
-                                </a>
+                                {careWebOrigin && (
+                                  <a
+                                    key={
+                                      l.observation__diagnostic_report__external_id
+                                    }
+                                    className="lc-order-link"
+                                    referrerPolicy="no-referrer"
+                                    href={`${careWebOrigin}/facility/${encodeURIComponent(facility)}/patient/${encodeURIComponent(l.observation__patient__external_id)}/diagnostic_reports/${encodeURIComponent(l.observation__diagnostic_report__external_id)}`}
+                                  >
+                                    View CARE report
+                                    <ArrowRight size={13} />
+                                  </a>
+                                )}
                                 <Button
                                   variant="link"
                                   size="sm"
@@ -738,7 +754,7 @@ export function LabConsole({ facility }: { facility: string }) {
               <MappingApprovals facility={facility} data={data} act={act} />
             </TabsContent>
             <TabsContent value="Facility setup" className="lc-stack">
-              <FacilitySetup data={data} act={act} />
+              <FacilitySetup data={data} act={act} operatorId={operatorId} />
             </TabsContent>
           </fieldset>
         )}

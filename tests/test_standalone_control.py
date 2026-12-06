@@ -1,0 +1,431 @@
+"""Assert external UUID binding, role isolation, custody and transitions on PostgreSQL."""
+
+import base64
+import hashlib
+import io
+import json
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.contrib.sessions.models import Session
+from django.db import connections
+from django.test import LiveServerTestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient, APITestCase
+
+from labconnect.site_config import main as site_config
+from standalone import services
+from standalone.models import (
+    Assignment,
+    Attempt,
+    Audit,
+    Device,
+    Gateway,
+    Mapping,
+    Receipt,
+)
+from standalone.operators import role_names
+
+VECTORS = json.loads((Path(__file__).parent / "protocol/vectors/cbc.json").read_text())
+FACILITY = "cf71c504-8999-44f2-8a5c-453dc6d24f37"
+
+
+@override_settings(
+    LABCONNECT_TENANT="control-test",
+    LABCONNECT_FACILITY_ID=FACILITY,
+    LABCONNECT_DEMO=True,
+)
+class StandaloneControlTests(APITestCase):
+    base = f"/api/labconnect/v1/facilities/{FACILITY}/"
+    profile = "cbc-hl7-v1"
+
+    def setUp(self):
+        self.operator = get_user_model().objects.create_user("operator")
+        self.client.force_authenticate(self.operator)
+        self.roles("manage", "review", "approve")
+        self.edge = APIClient()
+        self.enrollment = self.post("enroll/", {"name": "Test gateway"}).json()
+        response = self.edge_post(
+            "enroll", {"credential": self.enrollment["credential"]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.token = response.json()["token"]
+        self.gateway = Gateway.objects.get(pk=self.enrollment["gateway_id"])
+        self.binding = {
+            "gateway_id": str(self.gateway.pk),
+            "name": "CBC",
+            "profile": self.profile,
+            "mode": "query",
+            "capabilities": ["results", "push", "query"],
+            "connection": {
+                "transport": "mllp",
+                "listen": "127.0.0.1:30010",
+                "peer_ip": "127.0.0.1",
+                "push_address": "127.0.0.1:30011",
+            },
+        }
+        registered = self.post("devices/", self.binding)
+        self.assertEqual(registered.status_code, 200)
+        self.device = Device.objects.get(pk=registered.json()["id"])
+
+    def roles(self, *names):
+        self.operator.groups.set(
+            [Group.objects.get_or_create(name=role_names()[role])[0] for role in names]
+        )
+
+    def post(self, path, data):
+        return self.client.post(self.base + path, data, format="json")
+
+    def edge_post(self, action, data, **headers):
+        token = getattr(self, "token", "")
+        return self.edge.post(
+            f"/api/labconnect/v1/edge/{action}/",
+            data,
+            format="json",
+            HTTP_AUTHORIZATION="Bearer " + token,
+            **headers,
+        )
+
+    def envelope(self):
+        raw = VECTORS["result"].encode()
+        return {
+            "device_id": str(self.device.pk),
+            "edge_id": str(uuid4()),
+            "profile": self.profile,
+            "digest": hashlib.sha256(raw).hexdigest(),
+            "wire_b64": base64.b64encode(raw).decode(),
+            "captured_at": timezone.now().isoformat(),
+            "metadata": {"transport": "mllp"},
+        }
+
+    def test_gateway_renewal_binds_tenant_facility_and_contract(self):
+        self.assertEqual(
+            self.edge_post(
+                "enroll", {"credential": self.enrollment["credential"]}
+            ).status_code,
+            403,
+        )
+        with override_settings(LABCONNECT_FACILITY_ID=str(uuid4())):
+            self.assertEqual(self.edge_post("config", {}).status_code, 403)
+        with override_settings(LABCONNECT_TENANT="different"):
+            self.assertEqual(self.edge_post("config", {}).status_code, 403)
+        self.assertEqual(
+            self.edge_post("lease", {"device_id": str(uuid4())}).status_code, 404
+        )
+        cfg = self.edge_post("config", {}).json()
+        self.assertEqual([dev["id"] for dev in cfg["devices"]], [str(self.device.pk)])
+        gate_path = f"gateways/{self.gateway.pk}/"
+        renewed = self.post(gate_path + "rotate/", {}).json()
+        self.assertEqual(self.edge_post("config", {}).status_code, 403)
+        code = {"credential": renewed["credential"]}
+        self.assertEqual(
+            self.edge_post("enroll", code, HTTP_X_LABCONNECT_VERSION="2").status_code,
+            400,
+        )
+        self.token = self.edge_post("enroll", code).json()["token"]
+        self.assertEqual(self.post(gate_path + "revoke/", {}).status_code, 200)
+        self.assertEqual(self.edge_post("config", {}).status_code, 403)
+        self.assertEqual(Gateway.objects.get().token_digest, None)
+
+    def test_strict_contract_rejections_leave_state_unchanged(self):
+        malformed = self.post(
+            f"devices/{self.device.pk}/pause/", {"paused": True, "reason": "ignored?"}
+        )
+        self.assertEqual(malformed.status_code, 400)
+        self.assertIn("non_field_errors", malformed.json())
+        self.device.refresh_from_db()
+        self.assertFalse(self.device.paused)
+        self.assertEqual(
+            self.edge_post("config", {"facility": FACILITY}).status_code, 400
+        )
+        self.assertEqual(self.edge_post("config", ["different shape"]).status_code, 400)
+
+    def test_receipt_custody_and_raw_access(self):
+        body = self.envelope()
+        first = self.edge_post("receipt", body)
+        self.assertEqual(first.status_code, 200)
+        receipt_id = first.json()["receipt_id"]
+        self.assertEqual(self.edge_post("receipt", body).json(), first.json())
+        self.assertEqual(
+            self.edge_post("receipt", {**body, "metadata": {}}).status_code, 409
+        )
+        self.assertEqual(
+            self.edge_post("receipt", {**body, "digest": "9" * 64}).status_code, 400
+        )
+        self.assertEqual(
+            self.edge_post(
+                "receipt", {**body, "metadata": {"preview": {}}}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(Receipt.objects.count(), 1)
+        self.roles("read")
+        path = self.base + f"receipts/{receipt_id}/raw/"
+        snapshot = self.client.get(self.base + "dashboard/")
+        self.assertEqual(snapshot.status_code, 200)
+        self.assertNotIn("wire_b64", snapshot.content.decode())
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.post("devices/", self.binding).status_code, 403)
+        self.roles("approve")
+        raw = self.client.get(path)
+        self.assertEqual(raw.json()["wire_b64"], body["wire_b64"])
+        self.assertIn("no-store", raw["Cache-Control"])
+        audit = Audit.objects.get(action="raw_evidence_read", subject=receipt_id)
+        self.assertEqual(audit.actor, self.operator)
+
+    def test_qualification_requires_both_directions_verified_against_stock_definitions(
+        self,
+    ):
+        test_run = self.edge_post("receipt", self.envelope()).json()
+        path = f"devices/{self.device.pk}/"
+        commission = {
+            "receipt_id": test_run["receipt_id"],
+            "barcode": "LC-00031",
+            "connection_ok": True,
+        }
+        self.assertEqual(
+            self.post(
+                path + "commission/", {**commission, "barcode": "other"}
+            ).status_code,
+            400,
+        )
+        preview = self.post(path + "commission/", commission).json()
+        self.assertEqual({item["code"] for item in preview["analytes"]}, {"WBC", "HGB"})
+        self.roles("approve")
+
+        def activate():
+            return self.post(path + "activate/", {"level": "simulated"})
+
+        self.assertEqual(activate().status_code, 400)
+        definitions = {
+            a["code"]: {
+                "id": str(uuid4()),
+                "status": "active",
+                "permitted_unit": {"code": a["unit"]},
+            }
+            for a in preview["analytes"]
+        }
+        with patch(
+            "standalone.clinical.list_definitions",
+            return_value=list(definitions.values()),
+        ):
+            for direction in ("result", "order"):
+                if direction == "order":
+                    self.assertEqual(activate().status_code, 400)
+                for a in preview["analytes"]:
+                    row = {
+                        "device_id": str(self.device.pk),
+                        "source_code": a["code"],
+                        "direction": direction,
+                        "unit": a["unit"],
+                        "specimen_type": "EDTA",
+                        "coding_system": "urn:ohc:lab-connect:" + self.profile,
+                        "method": "",
+                        "definition_id": definitions[a["code"]]["id"],
+                        "expected_version": 0,
+                    }
+                    self.assertEqual(
+                        self.post(
+                            "mappings/", {**row, "definition_id": str(uuid4())}
+                        ).status_code,
+                        400,
+                    )
+                    approved = self.post("mappings/", row)
+                    self.assertEqual(approved.status_code, 200)
+                    self.assertEqual(
+                        self.post("mappings/", row).json(), approved.json()
+                    )
+        self.assertEqual(Mapping.objects.count(), 4)
+        with override_settings(LABCONNECT_DEMO=False):
+            self.assertEqual(activate().status_code, 400)
+        self.assertEqual(
+            self.post(path + "activate/", {"level": "bench_verified"}).status_code, 400
+        )
+        self.assertEqual(activate().json()["status"], "simulated")
+        self.assertEqual(Audit.objects.get(action="activated").actor, self.operator)
+
+    def test_restored_simulated_device_is_held_outside_demo(self):
+        self.device.status = "simulated"
+        self.device.save(update_fields=["status"])
+        with override_settings(LABCONNECT_DEMO=False):
+            config = self.edge_post("config", {}).json()
+            self.assertTrue(config["devices"][0]["paused"])
+            self.assertIsNone(
+                self.edge_post("lease", {"device_id": str(self.device.pk)}).json()[
+                    "assignment"
+                ]
+            )
+
+    @patch("standalone.clinical.sync_device")
+    def test_withdrawal_and_unknown_push_have_separate_ledger_outcomes(self, _sync):
+        self.device.status = "simulated"
+        self.device.save()
+        assays = [{"code": "WBC", "specimen_type": "EDTA"}]
+        order, tube = uuid4(), uuid4()
+        work = services.revise_assignment(
+            self.device, order, tube, "LC-00031", assays, True, "push"
+        )
+        dev = {"device_id": str(self.device.pk)}
+        lease = self.edge_post("lease", dev).json()["assignment"]
+        attempt = {**dev, "attempt_id": lease["attempt_id"]}
+        services.revise_assignment(
+            self.device, order, tube, "LC-00031", [], False, "push"
+        )
+        self.assertFalse(self.edge_post("confirm", attempt).json()["authorized"])
+        newer = services.revise_assignment(
+            self.device, order, tube, "LC-00031", assays, True, "push"
+        )
+        self.assertEqual(work.pk, newer.pk)
+        self.assertNotEqual(str(newer.delivery_id), lease["delivery_id"])
+        claim = self.edge_post("lease", dev).json()["assignment"]
+        payload = {**dev, "attempt_id": claim["attempt_id"]}
+        self.assertTrue(self.edge_post("confirm", payload).json()["authorized"])
+        self.assertFalse(self.edge_post("confirm", payload).json()["authorized"])
+        Attempt.objects.filter(pk=claim["attempt_id"]).update(
+            lease_until=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertIsNone(self.edge_post("lease", dev).json()["assignment"])
+        self.assertEqual(Assignment.objects.get().status, "unknown")
+        self.assertEqual(Attempt.objects.get(pk=claim["attempt_id"]).status, "unknown")
+        self.assertEqual(
+            self.post(
+                f"assignments/{work.pk}/rerun/", {"reason": "Repeat"}
+            ).status_code,
+            409,
+        )
+
+
+@override_settings(
+    LABCONNECT_TENANT="control-test",
+    LABCONNECT_FACILITY_ID=FACILITY,
+    SESSION_COOKIE_SECURE=False,
+    STATIC_URL="/static/",
+    CSRF_COOKIE_SECURE=False,
+)
+class SiteManifestTests(LiveServerTestCase):
+    def test_cli_binds_once_with_local_session_and_signs_out(self):
+        password = uuid4().hex
+        operator = get_user_model().objects.create_user("bench", password=password)
+        operator.groups.add(Group.objects.get_or_create(name=role_names()["manage"])[0])
+        gateway = Gateway.objects.create(
+            tenant="control-test", facility_id=FACILITY, name="West"
+        )
+        config = json.loads(
+            (Path(__file__).parents[1] / "profiles/sites/demo-west.json").read_text()
+        )
+        config.update(facility_id=FACILITY, gateway_id=str(gateway.pk))
+        with TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "west.json"
+            secret = Path(tmp) / "password"
+            secret.write_text(password)
+            manifest.write_text(json.dumps(config))
+            args = [
+                "bind",
+                str(manifest),
+                "--labconnect",
+                self.live_server_url,
+                "--operator",
+                "bench",
+                "--password-file",
+                str(secret),
+            ]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(site_config(args), 0)
+                self.assertEqual(site_config(args), 0)
+        self.assertEqual(Device.objects.count(), 1)
+        self.assertEqual(Audit.objects.get(action="device_bound").actor, operator)
+        self.assertFalse(Session.objects.exists())
+
+
+@override_settings(LABCONNECT_TENANT="control-test", LABCONNECT_FACILITY_ID=FACILITY)
+class ConcurrentGatewayTests(TransactionTestCase):
+    def test_slow_scan_allows_custody_and_revocation_with_rollback(self):
+        token = uuid4().hex
+        gateway = Gateway.objects.create(
+            tenant="control-test",
+            facility_id=FACILITY,
+            name="West",
+            token_digest=hashlib.sha256(token.encode()).hexdigest(),
+        )
+        device = Device.objects.create(
+            gateway=gateway,
+            name="Bench",
+            profile="cbc-hl7-v1",
+            mode="query",
+            capabilities=["results", "query"],
+            connection={},
+        )
+        operator = get_user_model().objects.create_user("manager")
+        operator.groups.add(Group.objects.get_or_create(name=role_names()["manage"])[0])
+        entered, release = Event(), Event()
+
+        def slow_query(device, payload):
+            services.audit(device.gateway, "test_inflight", device.pk)
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError(
+                    "A gateway request held an unrelated custody operation."
+                )
+            return b"", []
+
+        def edge(action, payload):
+            return APIClient().post(
+                f"/api/labconnect/v1/edge/{action}/",
+                payload,
+                format="json",
+                HTTP_AUTHORIZATION="Bearer " + token,
+            )
+
+        def scan():
+            try:
+                return edge(
+                    "query",
+                    {
+                        "device_id": str(device.pk),
+                        "wire_b64": base64.b64encode(b"query").decode(),
+                    },
+                )
+            finally:
+                connections.close_all()
+
+        with (
+            patch("standalone.services.query", slow_query),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            result = pool.submit(scan)
+            try:
+                self.assertTrue(entered.wait(5))
+                raw = VECTORS["result"].encode()
+                custody = edge(
+                    "receipt",
+                    {
+                        "device_id": str(device.pk),
+                        "edge_id": str(uuid4()),
+                        "profile": device.profile,
+                        "wire_b64": base64.b64encode(raw).decode(),
+                        "captured_at": timezone.now().isoformat(),
+                        "digest": hashlib.sha256(raw).hexdigest(),
+                    },
+                )
+                self.assertEqual(custody.status_code, 200)
+                signed_in = APIClient()
+                signed_in.force_authenticate(operator)
+                revoke = signed_in.post(
+                    f"/api/labconnect/v1/facilities/{FACILITY}/gateways/{gateway.pk}/revoke/",
+                    {},
+                    format="json",
+                )
+                self.assertEqual(revoke.status_code, 200)
+            finally:
+                release.set()
+            self.assertEqual(result.result(timeout=5).status_code, 403)
+        self.assertEqual(Receipt.objects.count(), 1)
+        self.assertFalse(Audit.objects.filter(action="test_inflight").exists())

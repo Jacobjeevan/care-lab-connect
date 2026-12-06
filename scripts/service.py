@@ -11,7 +11,7 @@ from pathlib import Path
 
 state = Path(os.environ["LC_STATE"])
 root = Path(os.environ["LC_ROOT"])
-care = Path(os.environ["CARE_SRC"])
+care = Path(os.getenv("CARE_SRC", "."))
 commands = {
     "terminology": [sys.executable, "-m", "deploy.demo.terminology"],
     "api": [
@@ -51,7 +51,7 @@ def owned(pid):
     try:
         entries = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
         return (
-            os.fsencode("LC_DEMO_OWNER=" + str(root)) in entries
+            os.fsencode("LC_DEMO_OWNER=" + os.environ["LC_DEMO_OWNER"]) in entries
             and os.getpgid(pid) == pid
         )
     except (FileNotFoundError, ProcessLookupError, PermissionError):
@@ -79,7 +79,7 @@ def manage(action, name):
         with (state / f"{name}.log").open("ab") as log:
             proc = subprocess.Popen(
                 commands[name],
-                cwd=root,
+                cwd=Path(os.getenv("LC_SERVICE_CWD", root)),
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
@@ -88,13 +88,22 @@ def manage(action, name):
             pidfile.write_text(str(proc.pid))
             time.sleep(0.35)
             if proc.poll() is not None:
-                raise SystemExit(f"{name} exited; inspect .demo/{name}.log")
+                raise SystemExit(f"{name} exited; inspect {state}/{name}.log")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("start", "stop", "status"))
-    parser.add_argument("names", nargs="+", choices=commands)
+    parser.add_argument("names", nargs="+")
+    parser.add_argument("--exec", dest="command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.command:
+        if len(args.names) != 1 or args.action != "start":
+            parser.error("--exec starts one named service")
+        commands[args.names[0]] = args.command
     for name in args.names:
+        if not name.replace("-", "").isalnum() or (
+            args.action == "start" and name not in commands
+        ):
+            parser.error("Unknown service")
         manage(args.action, name)

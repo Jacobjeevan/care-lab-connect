@@ -22,7 +22,9 @@ if (
   throw new Error("Synthetic demo requires a loopback CARE backend");
 for (const file of [
   resolve(host, "index.html"),
-  resolve(plug, "assets/remoteEntry.js"),
+  ...(process.env.LC_STOCK_HOST === "1"
+    ? []
+    : [resolve(plug, "assets/remoteEntry.js")]),
 ])
   if (!existsSync(file)) throw new Error("Run frontend/setup-host.sh first");
 const mimes = {
@@ -73,6 +75,10 @@ createServer((req, res) => {
     }
     const prefix = "/plugs/labconnect/";
     const isPlug = url.pathname.startsWith(prefix);
+    if (isPlug && process.env.LC_STOCK_HOST === "1") {
+      res.writeHead(404).end();
+      return;
+    }
     const root = isPlug ? plug : host;
     const path = decodeURIComponent(
       isPlug ? url.pathname.slice(prefix.length) : url.pathname.slice(1),

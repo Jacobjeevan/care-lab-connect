@@ -1,0 +1,68 @@
+{
+  "checks": {
+    "commission_and_map": {
+      "approved_mappings": 8,
+      "commissioning_receipts": 2,
+      "elapsed_seconds": 5.626,
+      "hardware_qualification": "simulated",
+      "status": "pass"
+    },
+    "independent_runtime": {
+      "app_role_can_connect_stock_db": false,
+      "care_orm_available": false,
+      "elapsed_seconds": 2.109,
+      "facility_scoped_service_account": true,
+      "foreign_operator_route": 403,
+      "plugin_route_http": 404,
+      "scoped_encounter_orders": 13,
+      "status": "pass",
+      "stock_schema_contains_bridge": false,
+      "stock_schema_http": 200,
+      "unfiltered_order_list": 400
+    },
+    "interactive_bench": {
+      "actions": [
+        {
+          "action": "scan",
+          "observation_count": 3,
+          "order_codes": [
+            "WBC",
+            "HGB",
+            "PLT"
+          ],
+          "report_status": "preliminary",
+          "result_custody": "CA"
+        },
+        {
+          "action": "push",
+          "observation_count": 3,
+          "order_codes": [
+            "WBC",
+            "HGB",
+            "PLT"
+          ],
+          "report_status": "preliminary",
+          "result_custody": "CA"
+        },
+        {
+          "action": "chemistry",
+          "frames_acked": 2,
+          "observation_count": 2,
+          "report_status": "preliminary"
+        }
+      ],
+      "elapsed_seconds": 52.241,
+      "status": "pass"
+    },
+    "native_gateway": {
+      "device_count": 2,
+      "elapsed_seconds": 0.333,
+      "enrollment_reuse_http": 403,
+      "native_process": true,
+      "status": "pass"
+    }
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "started_at": "2026-12-06T14:38:49.023967+00:00",
+  "status": "pass"
+}

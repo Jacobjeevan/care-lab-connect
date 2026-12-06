@@ -38,7 +38,12 @@ def main():
     licenses = notices(sys.argv[1])
     for os_name, suffix in [("linux", ""), ("windows", ".exe")]:
         exe = f"labconnect-agent-{os_name}-amd64{suffix}"
-        files = [DIST / exe, ROOT / "LICENSE", ROOT / "docs/edge-agent.md"]
+        files = [
+            DIST / exe,
+            ROOT / "LICENSE",
+            ROOT / "docs/edge-agent.md",
+            ROOT / "deploy/agent/enroll.py",
+        ]
         if os_name == "linux":
             files.extend(
                 [

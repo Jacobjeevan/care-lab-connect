@@ -1,0 +1,126 @@
+{
+  "checks": {
+    "barcode_and_partial_results": {
+      "elapsed_seconds": 15.386,
+      "max_ms": 731.61,
+      "median_ms": 331.7,
+      "observations": 3,
+      "report_status": "preliminary",
+      "samples": 5,
+      "status": "pass"
+    },
+    "commission_and_map": {
+      "approved_mappings": 8,
+      "commissioning_receipts": 2,
+      "elapsed_seconds": 3.263,
+      "hardware_qualification": "simulated",
+      "status": "pass"
+    },
+    "durable_edge_restart": {
+      "elapsed_seconds": 13.308,
+      "held_control_receipts": 8,
+      "offline_queries": 2,
+      "post_restart_report_status": "preliminary",
+      "receipts_per_second": 1.89,
+      "recovery_seconds": 4.222,
+      "retained_pty_frames_acked": 2,
+      "status": "pass"
+    },
+    "explicit_push_and_report": {
+      "care_release_state": "preliminary",
+      "elapsed_seconds": 6.707,
+      "native_ack": "AA",
+      "reported_analytes": 3,
+      "status": "pass"
+    },
+    "independent_runtime": {
+      "app_role_can_connect_stock_db": false,
+      "care_orm_available": false,
+      "elapsed_seconds": 3.125,
+      "facility_scoped_service_account": true,
+      "foreign_operator_route": 403,
+      "plugin_route_http": 404,
+      "scoped_encounter_orders": 3,
+      "status": "pass",
+      "stock_schema_contains_bridge": false,
+      "stock_schema_http": 200,
+      "unfiltered_order_list": 400
+    },
+    "lost_native_ack_and_authorized_rerun": {
+      "care_release_state": "preliminary",
+      "elapsed_seconds": 11.228,
+      "gateway_restarted_before_reconciliation": true,
+      "human_disposition": "not_run",
+      "no_retransmit_window_seconds": 2,
+      "original_native_ack": "absent",
+      "preliminary_observations": 3,
+      "rerun_delivery_identity": "distinct",
+      "rerun_native_ack": "AA",
+      "status": "pass",
+      "unknown_outcome_preserved": true,
+      "unresolved_rerun_http": 409
+    },
+    "lost_response_after_commit": {
+      "elapsed_seconds": 11.176,
+      "mode": "after_commit",
+      "observations_after_replay": 1,
+      "reports_after_replay": 1,
+      "status": "pass",
+      "target": "observation",
+      "upstream_status": 200
+    },
+    "native_gateway": {
+      "device_count": 2,
+      "elapsed_seconds": 0.406,
+      "enrollment_reuse_http": 403,
+      "native_process": true,
+      "status": "pass"
+    },
+    "outcome_unknown_no_replay": {
+      "elapsed_seconds": 10.78,
+      "mode": "before_forward",
+      "observations_after_replay": 0,
+      "reports_after_replay": 1,
+      "status": "pass",
+      "target": "observation",
+      "upstream_status": null
+    },
+    "serial_results_only": {
+      "elapsed_seconds": 2.361,
+      "order_transmitted": false,
+      "pty_frames": 2,
+      "reported_analytes": 2,
+      "status": "pass"
+    },
+    "signed_report_protected": {
+      "elapsed_seconds": 1.161,
+      "original_observations": 3,
+      "status": "pass",
+      "unchanged_signed_observations": 3
+    },
+    "stock_authority_and_manual_entry": {
+      "absent_and_mismatched_specimens_withheld": 2,
+      "amendment_visible": true,
+      "canceled_claim": "canceled",
+      "elapsed_seconds": 60.094,
+      "manual_entry_retained": true,
+      "manual_observations_after_processing": 1,
+      "missed_create_discovered_by_restarted_worker": true,
+      "native_bytes_after_cancellation": 0,
+      "native_operator_value": "7.17",
+      "native_order_received_before_edit": true,
+      "observations_after_report_response_loss_and_replay": 1,
+      "original_native_ack": "AA",
+      "report_create_after_commit": 200,
+      "reports_after_report_response_loss_and_replay": 1,
+      "restored_previously_sent": "reconciliation",
+      "retained_proposed_value": "8.88",
+      "status": "pass",
+      "superseded_assignment": "reconciliation",
+      "worker_stopped_during_two_order_edits": true
+    }
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "started_at": "2026-12-06T14:35:24.105893+00:00",
+  "status": "pass"
+}

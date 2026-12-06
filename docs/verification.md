@@ -1,112 +1,73 @@
-# Software verification
+# Standalone software verification
 
-The release was verified on 5 December 2026 (India Standard Time) on an isolated Debian 13 x86-64 lab. Every patient, tube and instrument in the run was synthetic. The primary release boundary includes CARE, PostgreSQL, Redis, a CARE Celery worker, the installed Go process, analyzer sockets and the CARE browser route.
+The synthetic lab runs the production Lab Connect application and worker in their own Python environment and PostgreSQL instance. A second PostgreSQL instance backs the pinned, unmodified CARE server. The CARE site uses its ordinary JWT authentication with a non-administrator service account. The independent Go gateway connects outward over TLS and communicates with two independently implemented simulated analyzers.
+
+| Component | Version or revision |
+| --- | --- |
+| Stock CARE backend | `cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0` |
+| Stock CARE frontend | `ce84840af1d125808d0f202285c530648d00da0b` |
+| Care UI registry | `f06d245b42dd5c58839dfeb0f2def2e7e40715a0` |
+| Application | Lab Connect 0.2.0, Python 3.13.5, Django 6.0, Django REST Framework 3.16.1 |
+| Gateway and frontend build | Go 1.25.5, Node 24.22.3, npm 11.19.1, Chromium 156.0.8078.79 |
+| Infrastructure | Debian 13 x86-64, Docker 29.9.2, Compose 2.40.3, PostgreSQL 17.12, Redis 8.12.0 for the stock CARE fixture |
 
 ## Reproduce
 
-The final run removed this checkout’s Compose volume, gateway state and synthetic credentials with `make teardown`, used a fresh Python virtual environment, then ran `make verify`. Setup installed frontend dependencies from both npm locks and rebuilt both applications. The two pinned upstream source checkouts and download/build caches were reused. `make acceptance` exercises the live workflows independently after setup. `make interactive` leaves the agent and simulators running for another scan, push or chemistry sample.
+On the Linux demo host run `make teardown` and `make verify` from the checkout root. The teardown operates on this checkout's synthetic resources. The clean qualification also created fresh Python environments for both applications. Dependency download caches and pinned source checkouts were reused. The root Makefile runs the standalone deployment. [Run record](../evidence/standalone-clean.json) · [Version pins](../deploy/versions.env) · [Python dependency hashes](../deploy/standalone/requirements.lock)
 
-The setup inspects real CARE registration and includes the plugin in web, worker and test settings. The isolated terminology endpoint evaluates finite synthetic ValueSets. The live flows place actual service requests and create specimens through CARE HTTP, verify native wire outcomes and read the resulting clinical report through CARE. The stock CARE unit tests use their own upstream fixtures. [Synthetic seed](../tests/acceptance/seed.py) · [Transport harness](../tests/acceptance/transport.py) · [Pinned source trace](clinical-integration.md)
+The verifier covers formatting, types, database migrations and drift, 39 HTTP operations on 38 registered paths, 19 Django tests for the independent application, ten independent protocol tests, 12 native Go tests with the race detector and two frontend unit tests. It also builds the console and Python wheel and validates redistributed licenses. It checks that the service runtime has no CARE package and cannot load the embedded plugin. [Commands and results](../evidence/standalone-checks.json)
 
-| Pinned component | Tested version |
-| --- | --- |
-| CARE backend | `cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0` |
-| CARE frontend | `ce84840af1d125808d0f202285c530648d00da0b` |
-| Plugin template inspected | `bef536c65ad0cfd080ef61f44b8ac70a62feddcd` |
-| Runtime | Python 3.13.5, Django 6.0, Celery 5.6.0, PostgreSQL 17.12, Redis 8.12.0 |
-| Build and browser | Go 1.25.5, Node v24.22.3, npm 11.19.1, uv 0.13.9, Chromium 156.0.8078.79 |
-| Checks | Ruff 0.14.14, mypy 1.19.1, Go race detector, pinned ESLint, TypeScript, Prettier and Playwright |
+For the production stack, `python3 scripts/standalone_container.py` builds the image, starts an isolated Compose project, runs migrations and provisions a local operator. It checks the compiled console, restricted container user, read-only app filesystem and secure cookies and repeats the session check after restarting the web and worker. Set `LABCONNECT_BUILD_CA` to a trusted PEM bundle when the build host uses a private registry proxy. A separate isolated wheel installation passed its Django system check, loaded its profile and migrations, resolved the gateway route and served the compiled login page. [Wheel installation evidence](../evidence/standalone-wheel.json)
 
-CPU quota was four cores and the memory limit was 16 GiB. PostgreSQL and Redis ran in digest-pinned containers. Gunicorn used two web processes with three threads each. A solo Celery worker with beat reconciled persisted receipts. The Go gateway connected over verified loopback TLS, with an interruptible forwarding relay for outage tests. The CBC used separate loopback TCP connections for inbound and pushed messages. Chemistry traversed an actual OS pseudoterminal configured as a serial port. [Environment](../evidence/environment.json) · [Database image pins](../deploy/compose.yaml)
+The production packaging test exercises local service operation. The clinical HTTP tests run separately against the real stock fixture. [Container evidence](../evidence/standalone-containers.json) · [Dockerfile](../deploy/standalone/Dockerfile)
 
-## Clean-run checks
+The unmodified upstream suites also passed 71 CARE specimen, service-request and diagnostic-report API tests and all 42 CARE frontend unit tests. The Care UI registry verification compared the pinned component sources with the project copies. [Upstream test record](../evidence/standalone-upstream.json)
 
-| Check | Outcome |
-| --- | --- |
-| python-format | PASS  |
-| python-lint | PASS  |
-| python-types | PASS  |
-| care-registration | PASS  |
-| migrations | PASS  |
-| migration-drift | PASS  |
-| schema | PASS Verified 30 registered paths and versioned schema |
-| protocol | PASS Ran 10 tests in 0.015s |
-| care-tests | PASS Ran 98 tests in 15.178s |
-| go-format | PASS  |
-| go-vet | PASS  |
-| go-race | PASS  |
-| native-artifacts | PASS  |
-| backend-wheel | PASS  |
-| wheel-install | PASS  |
-| ui-format-lint-types | PASS  |
-| ui-tests | PASS ℹ tests 2 |
-| care-frontend-tests | PASS ℹ tests 42 |
-| ui-build | PASS  |
+The final teardown and full verification completed in 454.49 seconds. All 17 software gates and 12 live scenarios passed, followed by seven browser checks, independent onboarding of a second facility, backup restoration and the log audit. Both database clusters and both Python environments were newly created. Two earlier attempts are retained in the run record. The final execution used a stable runner and asserted CARE’s HTTP 204 cancellation response.
 
-The suite passed 98 Django tests, ten independent wire tests, 12 Go tests with the race detector, 42 CARE frontend tests and two plugin frontend tests. The upstream frontend’s ESLint needed an 8 GiB Node heap and completed with zero errors and 176 warnings. [Release run](../evidence/clean-run.json)
+The backup drill compared all 27 private tables, verified the original byte hashes of 26 receipts and resolved 15 observation links across seven stock CARE reports. The log audit found zero matches for the synthetic identifiers and credential patterns it checked across the console, worker, gateway and forwarding proxy. [Restore](../evidence/standalone-restore-check.json) · [Log audit](../evidence/standalone-log-check.json)
 
-The executable command, working directory, duration and exit status for each row are in the check report. The Django command includes this plugin’s tests and the pinned upstream specimen, service-request and diagnostic-report API tests. Go race tests include actual disk-growth failure, interrupted/repeated serial frames and restart recovery. Schema verification resolves the live plugin routes, validates example requests with their serializers, checks the OpenAPI document against the official 3.0 schema and compares the generated file to the release artifact. [Commands and results](../evidence/checks.json) · [Go race events](../evidence/go-race.jsonl) · [Frontend checks](../evidence/frontend-checks.json)
+## Clinical API behavior
 
-## Live acceptance
+A stock CARE probe confirmed that a facility-scoped JWT can retrieve the exact tube, resolve its panel and write a preliminary report. Unfiltered order enumeration was refused. In an intentionally invalid two-observation request, CARE returned HTTP 404 but persisted the first observation. Sending the same definition again added another observation. Updating by observation UUID retained its identity. Lab Connect therefore records each outgoing write separately and reconciles its exact readback before retry decisions. [Recorded status codes and counts](../evidence/standalone-stock-api.json) · [Stock API routes](clinical-integration.md)
 
-| Scenario | Result |
-| --- | --- |
-| CARE cancellation before dispatch suppresses work | PASS |
-| Partial CBC and late analytes become a single preliminary CARE report | PASS |
-| CARE cancellation after edge lease and before confirm yields zero wire bytes | PASS |
-| Independent MLLP and serial test runs, facility approvals and activation | PASS |
-| Proposed correction after clinical signature leaves values intact | PASS |
-| Single-use enrollment and configuration over TLS | PASS |
-| Real foreign facility accession and cross-facility operator requests disclose no work | PASS |
-| CARE amendment after wire delivery before native ACK opens reconciliation | PASS |
-| Unknown, partial and wrong specimen type yield no work | PASS |
-| Explicit dispatch, instrument ACK and matched preliminary report | PASS |
-| Barcode lookup, exact panel, correlated duplicate scans and measured latency | PASS |
-| Offline query unavailability, durable control custody, crash and queue recovery | PASS |
-| Analyzer retransmission and reused identity are distinguished | PASS |
-| An operator reconciles an uncertain outcome and authorizes a new run identity | PASS |
-| Authoritative service requests and collected specimens via CARE HTTP | PASS |
-| Results-only chemistry via real PTY, durable frame ACK and clinical posting | PASS |
-| Lost native push ACK holds work and preserves its delivery identity | PASS |
+## End-to-end qualification
 
-The timeline includes a genuinely lost push ACK, a held native ACK across a CARE amendment and a canceled claim before its first write. A replay with the same custody identity and analyzer retransmission are checked separately. The offline recovery sequence checks the local log for synthetic payload and credential markers. [Live results, timings and trace](../evidence/acceptance.json)
+All clinical actions use synthetic data. The stock clinical readback compares the order, patient, definitions, units, quantities, service-account author and report state against the instrument workflow. [Live scenario results](../evidence/standalone-acceptance.json)
 
-| Additional boundary | Result and evidence |
-| --- | --- |
-| Second site | PASS · Distinct facility, gateway, approved definition IDs and real CBC scan using the same profile. [Evidence](../evidence/second-site.json) |
-| Interactive bench | PASS · After a gateway crash, a fresh scan, pushed order and chemistry run each generated its own preliminary CARE report. [Console run](../evidence/interactive.json) |
-| Staff browser | PASS · Actual CARE login, facility navigation, operator actions and native preliminary report review. [Events](../evidence/frontend-operator.json) · [Recorded journey](../evidence/console-demo.mp4) |
-| Restricted logs | PASS · Scan of synthetic markers and generated secrets in web, worker, UI and terminology process output. [Results](../evidence/log-check.json) |
-| PostgreSQL restore | PASS · Verified 20 restored receipt hashes and 13 observation/mapping/order links in a separate database. [Results](../evidence/restore-check.json) |
-| Authority journal | PASS · Reversed and reapplied migration 0003 on a PostgreSQL clone, checking trigger counts at each step. Concurrent refresh and cancellation/reactivation between polls were also exercised. [Clinical regressions](../evidence/clinical.json) |
+| Scenario | Status | Qualification boundary |
+| --- | --- | --- |
+| Deployment isolation | Pass | Stock CARE returns 404 for the bridge route. The app runtime lacks the CARE ORM. Its database role cannot connect to the stock database. The scoped service account can list its orders |
+| Commissioning | Pass | Single-use gateway enrolment, verified TLS configuration and two direction-specific commissioning specimens. Eight local mappings were approved |
+| CBC scan and late results | Pass | A real MLLP query returns exactly WBC, HGB and PLT. Partial and late analytes reach one preliminary stock report. Short, foreign or inappropriate labels withhold work |
+| Explicit push | Pass | Operator dispatch, native application ACK and three correctly linked observations in CARE |
+| Lost native ACK | Pass | An uncertain send remains held across gateway restart. Rerun before reconciliation returns HTTP 409. An operator decision permits a distinct run and delivery identity |
+| Serial chemistry | Pass | A two-frame serial result creates two observations from the results-only profile |
+| Lost clinical write response | Pass | Committed observations are recovered through API readback. When the outcome cannot be established the item requires review and replay creates no new observation |
+| Clinical signature | Pass | A correction proposed after the reviewer signs the report preserves the three signed values |
+| Authority and manual entry | Pass | Current CARE order state is rechecked at dispatch and reconciliation. The suite exercises an order change during delivery, a conflicting manual result and ambiguous report creation |
+| Offline recovery | Pass | Offline scans withhold work. Eight native control receipts survive process termination, and a new serial result succeeds after restart on the same open PTY |
+
+The browser journey uses both applications. A local technician approves a short barcode, looks up its canonical tube and follows the instrument result into the stock CARE report as a separate clinical reviewer. Logout closes the protected console across two tabs. The second-site exercise provisions another facility, service identity, local database, worker, operator and gateway. Its facility-specific mappings produce its own three-assay CARE report. [Operator events](../evidence/standalone-operator.json) · [Walkthrough](../evidence/standalone-walkthrough.mp4) · [Second site](../evidence/standalone-second-site.json)
+
+In a subsequent technician console session, `scan`, `push` and `chemistry` produced three new preliminary reports. Both CBC reports contained WBC, HGB and PLT. The serial report contained glucose and creatinine after two frame acknowledgements. [Interactive results](../evidence/standalone-interactive.json)
 
 ## Measured workload
 
-Sixteen sequential scans of the same eligible three-assay tube traversed TCP, the gateway, TLS and CARE. The measured median was **187.82 ms**, p95 was **430.88 ms**, and the maximum was **430.88 ms** against the synthetic profile’s **5000 ms** response deadline. For this sample size the nearest-rank p95 equals the maximum.
+Five sequential native scans traversed MLLP, the Go gateway, TLS, Lab Connect and the stock CARE API on the loopback lab host. Median response time was **331.70 ms**. The slowest scan was **731.61 ms**, within the profile’s 5,000 ms deadline. After an offline gateway restart, its eight queued control receipts returned to Lab Connect in **4.222 s** (1.89 receipts/s). The gateway then accepted two frames on the same serial pseudoterminal and the worker posted two chemistry observations. These measurements describe this simulated workload. [Measurements](../evidence/standalone-acceptance.json)
 
-With the WAN interrupted the CBC delivered eight control messages. The harness terminated and restarted the agent before restoring connectivity. CARE’s worker classified all eight in **3.299 s** from reconnect, or **2.43 messages/s**. These values describe this loopback workload. Field latency and capacity require measurement on the intended hardware and network. [Benchmark inputs and assertions](../tests/acceptance/run.py)
+## Model qualification
 
-## Care UI integration verification
+| Exact reference model and firmware | Capability | Software qualification | Physical qualification |
+| --- | --- | --- | --- |
+| OHC Reference CBC sim-1.0 | HL7 2.5.1 subset, MLLP/TCP barcode query and exact worklist | Native gateway and TCP simulator | Pending |
+| OHC Reference CBC sim-1.0 | Explicit order delivery and application ACK | Native gateway and TCP simulator | Pending |
+| OHC Reference CBC sim-1.0 | Inbound results, partial results and retried messages | Native gateway and TCP simulator | Pending |
+| OHC Reference Chemistry sim-1.0 | ASTM-style inbound results over 9600 8N1 serial | Native gateway with a retained Linux pseudoterminal | Pending |
+| OHC Reference Chemistry sim-1.0 | Barcode lookup or native push | Unsupported by the profile | Outside profile scope |
 
-The Care UI update passed a clean frontend dependency install, registry and redistribution checks, TypeScript, ESLint, Prettier and a production build. All 42 CARE frontend unit tests and both plugin tests passed. Twelve signed-in Chromium checks exercised the updated remote in the real facility shell. They covered all five sections at 390px, keyboard tabs, focus and dismissal for an authorized rerun, browser history, scope of the plugin stylesheet, tube lookup, provenance and the native preliminary report. [Commands and results](../evidence/care-ui.json) · [Browser checks](../evidence/frontend-operator.json) · [Desktop](../evidence/console-desktop.png) · [Mobile](../evidence/console-mobile.png)
+Qualification covers synthetic reference dialects. A laboratory needs exact model, firmware, host mode, barcode limits, timeout/ACK and physical serial or Ethernet verification before clinical activation. [Sign-off form](bench-signoff.md) · [Profiles and vectors](profiles.md)
 
-## Qualification matrix
+Native installer archives target Linux and Windows amd64. The Linux binary participated in the clinical tests. GitHub runs the native systemd and Windows Service Control Manager lifecycle tests on their corresponding operating systems. [Native workflow](../.github/workflows/agent-native.yml) · [Standalone container CI](../.github/workflows/standalone.yml)
 
-| Model and firmware | Direction and transport | Implemented | Simulator evidence | Bench evidence |
-| --- | --- | --- | --- | --- |
-| OHC Reference CBC / sim-1.0 | Inbound results, MLLP/TCP | Yes | Pass | Pending physical qualification |
-| OHC Reference CBC / sim-1.0 | Barcode queries and replies, MLLP/TCP | Yes | Pass | Pending physical qualification |
-| OHC Reference CBC / sim-1.0 | Pushed orders and correlated application ACKs, MLLP/TCP | Yes | Pass | Pending physical qualification |
-| OHC Reference Chemistry / sim-1.0 | Inbound results, ASTM-style serial | Yes | Pass on PTY | Pending physical port and model qualification |
-| OHC Reference Chemistry / sim-1.0 | Queries and pushed orders | Unsupported by profile | Outside profile | Outside profile |
-| OEM models | Any direction | No qualified OEM release profiles | No OEM claim | Exact model, firmware and host mode required |
-
-The two reference profiles support local pre-delivery withdrawal. A change after possible presentation opens reconciliation. Neither profile claims a qualified native cancel/update command. The backend gates live activation on qualified direction-specific profile evidence and signed commissioning records. The simulated gate requires a commissioning receipt and site approvals. [Wire contract and vectors](profiles.md) · [Bench sign-off](bench-signoff.md)
-
-## Platform gates and integration fixes
-
-Linux and Windows amd64 installer archives were built on Linux. The Linux binary ran throughout the clinical acceptance suite. The Cloud lab lacked systemd and Windows SCM. GitHub subsequently ran the service smoke test on native Ubuntu 24.04 and Windows Server 2025 runners at commit `48f1914`. Both passed the native build, tests, service installation, TLS enrollment, configuration exchange and stop/start using the saved credentials. Physical ports and exact analyzer firmware still require bench qualification. [GitHub run](https://github.com/ohcnetwork/care-lab-connect/actions/runs/47499501721) · [Recorded job results and Cloud probes](../evidence/agent-service.json) · [Artifact checksums](../evidence/agent-SHA256SUMS)
-
-Integration tests exposed a cross-process PostgreSQL lock conflict, a query response parser mismatch, stale draft listeners during activation and a response-code error when withdrawing in-flight work. Fixes retain exact device evidence, require positive activation, resolve the correct native response and preserve a separate reconciliation case for any earlier send. Formatting, type and schema drift failures observed during implementation were corrected before the release run.
-
-A separate interactive run exposed a Linux serial-port lock retained after a gateway process was killed while its instrument stayed powered. The Linux receiver now uses a file-description lock released by the kernel on process exit. The regression keeps the same pseudoterminal open, restarts the process, sends a new multi-frame chemistry result and verifies it against the corresponding CARE order. [Linux driver regression](../agent/serial_linux_test.go) · [Post-restart clinical evidence](../evidence/acceptance.json)
+The separate operating guides cover the current-state poll, the window between the final API check and instrument or clinical write, backup and recovery. The older embedded deployment has a separate qualification record. [HTTP limits](standalone.md) · [Recovery](standalone-recovery.md) · [Embedded qualification](verification-embedded.md)

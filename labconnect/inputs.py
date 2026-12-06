@@ -14,7 +14,9 @@ class Input(s.Serializer):
 
     def to_internal_value(self, data):
         if not isinstance(data, dict) or set(data) - set(self.fields):
-            raise s.ValidationError("Unsupported fields or invalid request shape.")
+            raise s.ValidationError(
+                {"non_field_errors": ["Unsupported fields or invalid request shape."]}
+            )
         return super().to_internal_value(data)
 
 
@@ -202,9 +204,12 @@ class BenchEvidence(s.Serializer):
         from django.utils import timezone
 
         profile, directions = self.context["profile"], self.context["directions"]
+        approver_id = self.context.get("approver_id")
+        if approver_id is None:
+            approver_id = self.context["actor"].external_id
         if (
             evidence["date"] > timezone.localdate()
-            or evidence["approver"] != self.context["actor"].external_id
+            or evidence["approver"] != approver_id
         ):
             raise s.ValidationError(
                 "The authenticated approver must attest to a completed sign-off."

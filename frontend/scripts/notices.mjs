@@ -9,7 +9,7 @@ const mit = await read("../LICENSE");
 const sections = [
   [
     "CARE Lab Connect frontend distribution",
-    "These notices cover the component source, CSS, JavaScript and runtime helpers shipped in the federated frontend assets.",
+    "These notices cover the component source, CSS, JavaScript and runtime helpers shipped in the standalone and federated frontend assets.",
   ].join("\n\n"),
   [
     "Care UI — Open Healthcare Network contributors",
@@ -32,6 +32,8 @@ const packages = [
   "cn",
   "lucide-react",
   "react",
+  "react-dom",
+  "scheduler",
   "use-sync-external-store",
   "shadcn",
   "tailwindcss",

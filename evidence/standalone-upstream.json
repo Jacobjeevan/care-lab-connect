@@ -1,0 +1,22 @@
+{
+  "stock_care_backend": {
+    "status": "pass",
+    "revision": "cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0",
+    "settings": "config.settings.test",
+    "additional_plugs": [],
+    "command": "python \"$CARE_SRC/manage.py\" test --noinput care.emr.tests.test_specimen_api care.emr.tests.test_service_request_api care.emr.tests.test_diagnostic_report_api",
+    "tests": 71,
+    "seconds_excluding_setup": 9.933
+  },
+  "stock_care_frontend": {
+    "status": "pass",
+    "revision": "ce84840af1d125808d0f202285c530648d00da0b",
+    "command": "npm run test:unit",
+    "tests": 42
+  },
+  "care_ui": {
+    "status": "pass",
+    "registry_revision": "f06d245b42dd5c58839dfeb0f2def2e7e40715a0",
+    "command": "npm --prefix frontend run care-ui:verify"
+  }
+}

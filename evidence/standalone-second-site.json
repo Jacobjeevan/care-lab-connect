@@ -1,0 +1,19 @@
+{
+  "checks": [
+    "independent_application_database_role_and_stock_facility",
+    "operator_and_care_service_denied_other_facility",
+    "binding_replay_and_precommission_hold",
+    "real_mllp_receipt_commissioned",
+    "separate_approvals_version_replay_and_stale_conflict",
+    "site_activation_and_native_query",
+    "other_site_definition_rejected",
+    "native_result_to_preliminary_report_with_local_definitions"
+  ],
+  "command": "python -m tests.standalone_acceptance.second_site",
+  "finished_at": "2026-12-06T14:38:19.839288+00:00",
+  "phase": "complete",
+  "profile": "cbc-hl7-v1",
+  "started_at": "2026-12-06T14:37:57.835163+00:00",
+  "status": "pass",
+  "topology": "Two facilities on one stock CARE server, with separate Lab Connect installations and databases."
+}
