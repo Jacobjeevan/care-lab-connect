@@ -1,0 +1,65 @@
+{
+  "commit": "6707d487d0576db27a6936768b1fba1d6d6d6f34",
+  "runs": [
+    {
+      "name": "Standalone deployment",
+      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47662255106",
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:40:34Z",
+      "finished_at": "2026-12-06T14:41:39Z",
+      "jobs": [
+        {
+          "name": "containers",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47662255106/job/146122215682",
+          "conclusion": "success",
+          "steps": [
+            "Set up job",
+            "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Build, migrate and restart the production stack",
+            "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Complete job"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Native gateway service",
+      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47662255194",
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:40:34Z",
+      "finished_at": "2026-12-06T14:41:35Z",
+      "jobs": [
+        {
+          "name": "service (windows-2025)",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47662255194/job/146122215732",
+          "conclusion": "success",
+          "steps": [
+            "Set up job",
+            "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "Build and test native gateway",
+            "Install and exercise native service",
+            "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Complete job"
+          ]
+        },
+        {
+          "name": "service (ubuntu-24.04)",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47662255194/job/146122216028",
+          "conclusion": "success",
+          "steps": [
+            "Set up job",
+            "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "Build and test native gateway",
+            "Install and exercise native service",
+            "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "Complete job"
+          ]
+        }
+      ]
+    }
+  ]
+}
