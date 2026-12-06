@@ -1,20 +1,21 @@
 {
   "checks": {
     "commission_and_map": {
-      "approved_mappings": 8,
-      "commissioning_receipts": 2,
-      "elapsed_seconds": 5.626,
+      "approved_mappings": 14,
+      "commissioning_receipts": 3,
+      "elapsed_seconds": 2.253,
       "hardware_qualification": "simulated",
-      "status": "pass"
+      "status": "pass",
+      "stock_activity_definitions_selected": 3
     },
     "independent_runtime": {
       "app_role_can_connect_stock_db": false,
       "care_orm_available": false,
-      "elapsed_seconds": 2.109,
+      "elapsed_seconds": 3.164,
       "facility_scoped_service_account": true,
       "foreign_operator_route": 403,
       "plugin_route_http": 404,
-      "scoped_encounter_orders": 13,
+      "scoped_location_orders": 18,
       "status": "pass",
       "stock_schema_contains_bridge": false,
       "stock_schema_http": 200,
@@ -31,10 +32,12 @@
             "PLT"
           ],
           "report_status": "preliminary",
-          "result_custody": "CA"
+          "result_custody": "CA",
+          "worklist_status": "OK"
         },
         {
           "action": "push",
+          "automatic_native_push": true,
           "observation_count": 3,
           "order_codes": [
             "WBC",
@@ -51,18 +54,19 @@
           "report_status": "preliminary"
         }
       ],
-      "elapsed_seconds": 52.241,
+      "elapsed_seconds": 22.94,
+      "operator_http_requests": 0,
       "status": "pass"
     },
     "native_gateway": {
-      "device_count": 2,
-      "elapsed_seconds": 0.333,
+      "device_count": 3,
+      "elapsed_seconds": 0.644,
       "enrollment_reuse_http": 403,
       "native_process": true,
       "status": "pass"
     }
   },
   "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
-  "started_at": "2026-12-06T14:38:49.023967+00:00",
+  "started_at": "2026-12-06T15:21:37.144910+00:00",
   "status": "pass"
 }

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/standalone"
-IMAGE = "care-labconnect-server:0.2.0"
+IMAGE = "care-labconnect-server:0.3.0"
 AUTH = "/api/labconnect/v1/auth/"
 
 

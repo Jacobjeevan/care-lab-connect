@@ -51,6 +51,19 @@ def validate_site(config):
     transport = {"tcp-mllp": "mllp", "serial-astm": "astm-serial"}[profile["transport"]]
     if con["transport"] != transport or ("push" in caps) != ("push_address" in con):
         raise ProtocolError("profile_connection_mismatch")
+    if "activities" in config:
+        selected = config["activities"]
+        if any(
+            len({a[key] for a in selected}) != len(selected) for key in ("id", "slug")
+        ):
+            raise ProtocolError("ambiguous_site_activity")
+        overrides = config.get("overrides", [])
+        if len({r["definition_id"] for r in overrides}) != len(overrides):
+            raise ProtocolError("ambiguous_site_override")
+        codes = {a["code"] for a in profile["assays"]}
+        if any(r["source_code"] not in codes for r in overrides):
+            raise ProtocolError("unqualified_site_assay")
+        return config
     if ("query" in caps or "push" in caps) != bool(config["order_mappings"]):
         raise ProtocolError("order_mapping_direction_mismatch")
     assays = {(a["code"], a["specimen"]): a["unit"] for a in profile["assays"]}

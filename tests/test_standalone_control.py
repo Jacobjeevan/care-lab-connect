@@ -184,6 +184,8 @@ class StandaloneControlTests(APITestCase):
     def test_qualification_requires_both_directions_verified_against_stock_definitions(
         self,
     ):
+        # A machine registered before activity selection retains its original workflow.
+        Device.objects.filter(pk=self.device.pk).update(activity_revision=None)
         test_run = self.edge_post("receipt", self.envelope()).json()
         path = f"devices/{self.device.pk}/"
         commission = {

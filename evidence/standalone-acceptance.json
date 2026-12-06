@@ -1,34 +1,62 @@
 {
   "checks": {
     "barcode_and_partial_results": {
-      "elapsed_seconds": 15.386,
-      "max_ms": 731.61,
-      "median_ms": 331.7,
+      "elapsed_seconds": 15.65,
+      "max_ms": 836.21,
+      "median_ms": 305.06,
       "observations": 3,
       "report_status": "preliminary",
       "samples": 5,
       "status": "pass"
     },
     "commission_and_map": {
-      "approved_mappings": 8,
-      "commissioning_receipts": 2,
-      "elapsed_seconds": 3.263,
+      "approved_mappings": 14,
+      "commissioning_receipts": 3,
+      "elapsed_seconds": 2.343,
       "hardware_qualification": "simulated",
-      "status": "pass"
+      "status": "pass",
+      "stock_activity_definitions_selected": 3
+    },
+    "configured_once_stock_clinical_workflow": {
+      "automatic_native_pushes": 2,
+      "clinician_verified_stock_report": "final",
+      "discovery_scope": "stock CARE location only",
+      "elapsed_seconds": 38.715,
+      "machines": 3,
+      "machines_with_completed_discovery_sweep": 3,
+      "native_barcode_query": "OK",
+      "native_chemistry_frames": 2,
+      "operator_http_requests": 0,
+      "orders_placed_while_worker_stopped": 5,
+      "out_of_scope_order": {
+        "assignments": 0,
+        "native_query": "NF",
+        "reports": 0
+      },
+      "preliminary_observations": 11,
+      "preliminary_reports": 4,
+      "same_assays_unselected_activity": {
+        "assignments": 0,
+        "native_query": "NF",
+        "reports": 0,
+        "unsolicited_reading_held": true
+      },
+      "status": "pass",
+      "stock_orders_after_configuration": 6
     },
     "durable_edge_restart": {
-      "elapsed_seconds": 13.308,
+      "elapsed_seconds": 19.137,
       "held_control_receipts": 8,
       "offline_queries": 2,
       "post_restart_report_status": "preliminary",
-      "receipts_per_second": 1.89,
-      "recovery_seconds": 4.222,
+      "receipts_per_second": 1.12,
+      "recovery_seconds": 7.132,
       "retained_pty_frames_acked": 2,
       "status": "pass"
     },
     "explicit_push_and_report": {
       "care_release_state": "preliminary",
-      "elapsed_seconds": 6.707,
+      "elapsed_seconds": 10.824,
       "native_ack": "AA",
       "reported_analytes": 3,
       "status": "pass"
@@ -36,11 +64,11 @@
     "independent_runtime": {
       "app_role_can_connect_stock_db": false,
       "care_orm_available": false,
-      "elapsed_seconds": 3.125,
+      "elapsed_seconds": 3.139,
       "facility_scoped_service_account": true,
       "foreign_operator_route": 403,
       "plugin_route_http": 404,
-      "scoped_encounter_orders": 3,
+      "scoped_location_orders": 3,
       "status": "pass",
       "stock_schema_contains_bridge": false,
       "stock_schema_http": 200,
@@ -48,7 +76,7 @@
     },
     "lost_native_ack_and_authorized_rerun": {
       "care_release_state": "preliminary",
-      "elapsed_seconds": 11.228,
+      "elapsed_seconds": 17.215,
       "gateway_restarted_before_reconciliation": true,
       "human_disposition": "not_run",
       "no_retransmit_window_seconds": 2,
@@ -61,7 +89,7 @@
       "unresolved_rerun_http": 409
     },
     "lost_response_after_commit": {
-      "elapsed_seconds": 11.176,
+      "elapsed_seconds": 9.382,
       "mode": "after_commit",
       "observations_after_replay": 1,
       "reports_after_replay": 1,
@@ -70,14 +98,14 @@
       "upstream_status": 200
     },
     "native_gateway": {
-      "device_count": 2,
-      "elapsed_seconds": 0.406,
+      "device_count": 3,
+      "elapsed_seconds": 0.455,
       "enrollment_reuse_http": 403,
       "native_process": true,
       "status": "pass"
     },
     "outcome_unknown_no_replay": {
-      "elapsed_seconds": 10.78,
+      "elapsed_seconds": 9.122,
       "mode": "before_forward",
       "observations_after_replay": 0,
       "reports_after_replay": 1,
@@ -86,14 +114,14 @@
       "upstream_status": null
     },
     "serial_results_only": {
-      "elapsed_seconds": 2.361,
+      "elapsed_seconds": 3.707,
       "order_transmitted": false,
       "pty_frames": 2,
       "reported_analytes": 2,
       "status": "pass"
     },
     "signed_report_protected": {
-      "elapsed_seconds": 1.161,
+      "elapsed_seconds": 1.955,
       "original_observations": 3,
       "status": "pass",
       "unchanged_signed_observations": 3
@@ -102,7 +130,7 @@
       "absent_and_mismatched_specimens_withheld": 2,
       "amendment_visible": true,
       "canceled_claim": "canceled",
-      "elapsed_seconds": 60.094,
+      "elapsed_seconds": 51.373,
       "manual_entry_retained": true,
       "manual_observations_after_processing": 1,
       "missed_create_discovered_by_restarted_worker": true,
@@ -121,6 +149,6 @@
     }
   },
   "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
-  "started_at": "2026-12-06T14:35:24.105893+00:00",
+  "started_at": "2026-12-06T15:17:25.819039+00:00",
   "status": "pass"
 }

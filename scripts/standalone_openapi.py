@@ -285,6 +285,182 @@ def catalogs():
     return paths
 
 
+def activity_paths():
+    """Startup-time schema checks use the exact input serializers loaded by the standalone app."""
+    activity = {"id": UUID, "slug": "synthetic-cbc", "title": "Complete blood count"}
+    version = {"type": "number", "nullable": True}
+    summary = obj({"id": UUID_FIELD, "slug": STRING, "title": STRING})
+    catalogue_row = obj({**summary["properties"], "version": version})
+    specimen = {
+        "id": "00000000-0000-4000-8000-000000000032",
+        "slug": "synthetic-edta",
+        "title": "EDTA whole blood",
+        "type": "EDTA",
+        "system": "urn:ohc:synthetic:specimen",
+        "version": 0.1,
+    }
+    observation = {
+        "id": "00000000-0000-4000-8000-000000000033",
+        "title": "Leukocyte count",
+        "code": "6690-2",
+        "system": "http://loinc.org",
+        "unit": "10*3/uL",
+        "method": "",
+        "source_code": "WBC",
+        "status": "matched",
+        "choices": ["WBC", "PLT"],
+    }
+    assay = {"code": "WBC", "unit": "10*3/uL", "specimen": "EDTA"}
+    selection = {
+        "activities": [{"id": activity["id"], "slug": activity["slug"]}],
+        "overrides": [],
+    }
+    token = "a" * 64
+
+    def array(item):
+        return {"type": "array", "items": item}
+
+    observation_schema = obj(
+        {
+            **{key: STRING for key in observation},
+            "id": UUID_FIELD,
+            "source_code": STRING,
+            "choices": array(STRING),
+            "reason": STRING,
+            "status": {
+                "type": "string",
+                "enum": ["matched", "approved", "select", "conflict"],
+            },
+        },
+        tuple(observation),
+    )
+    reviewed = obj(
+        {
+            **catalogue_row["properties"],
+            "specimens": array(
+                obj({**catalogue_row["properties"], "type": STRING, "system": STRING})
+            ),
+            "observations": array(observation_schema),
+        }
+    )
+    preview_schema = obj(
+        {
+            "activities": array(reviewed),
+            "assays": array(obj({k: STRING for k in assay})),
+            "blockers": array(STRING),
+            "expected_revision": {"type": "integer", "minimum": 0},
+            "preview_token": STRING,
+        }
+    )
+    reviewed_example = {
+        **activity,
+        "version": 1,
+        "specimens": [specimen],
+        "observations": [observation],
+    }
+    operations = [
+        (
+            "activities/",
+            "get",
+            "lc-activities",
+            "List eligible stock CARE laboratory activity definitions for this installation.",
+            None,
+            None,
+            obj({"results": array(catalogue_row)}),
+            {"results": [{**activity, "version": 1}]},
+        ),
+        (
+            "devices/{pk}/activities/preview/",
+            "post",
+            "lc-activity-preview",
+            "Preview this device's complete proposed activity selection and its specimen and assay mappings.",
+            "SelectionInput",
+            selection,
+            preview_schema,
+            {
+                "activities": [reviewed_example],
+                "assays": [assay],
+                "blockers": [],
+                "preview_token": token,
+                "expected_revision": 0,
+            },
+        ),
+        (
+            "devices/{pk}/activities/",
+            "post",
+            "lc-activity-approve",
+            "Approve the reviewed selection against its preview token and device revision.",
+            "ApprovalInput",
+            {**selection, "preview_token": token, "expected_revision": 0},
+            obj(
+                {"activity_revision": {"type": "integer"}, "activities": array(summary)}
+            ),
+            {"activity_revision": 1, "activities": [activity]},
+        ),
+    ]
+    paths = {}
+    for (
+        suffix,
+        method,
+        op_id,
+        title,
+        input_name,
+        request,
+        response_schema,
+        example,
+    ) in operations:
+        path = FACILITY + suffix
+        params = [
+            {"in": "path", "name": key, "schema": UUID_FIELD, "required": True}
+            for key in re.findall(r"\{(\w+)\}", path)
+        ]
+        responses = {
+            "200": json_response(
+                "Current configuration or review.", response_schema, example
+            ),
+            "503": error_response("CARE could not confirm the current clinical state."),
+        }
+        op = {
+            "operationId": op_id,
+            "parameters": params,
+            "summary": title,
+            "responses": responses,
+        }
+        if input_name:
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": ref(input_name), "example": request}
+                },
+            }
+        else:
+            params.append(
+                {"in": "query", "name": "title", "required": False, "schema": STRING}
+            )
+        if input_name == "SelectionInput":
+            responses["200"]["description"] = (
+                "Review the selection and its blockers. An activity owned by another "
+                "machine in this facility, including a paused machine, is a blocker."
+            )
+            responses["409"] = error_response(
+                "A required CARE observation changed or is unavailable. Refresh the activity."
+            )
+        if input_name == "ApprovalInput":
+            responses["400"] = json_response(
+                "Invalid request or unresolved blockers. A reviewed selection with "
+                "an activity already owned by another machine cannot be approved.",
+                ref("Error"),
+                {"activities": ["Remove the activity from its current machine first."]},
+            )
+            responses["409"] = error_response(
+                "The device revision, catalogue, activity ownership or machine approvals "
+                "changed. Review a fresh preview."
+            )
+        Draft4Validator(response_schema).validate(example)
+        paths[path] = {method: op}
+    return paths
+
+
 def refresh_input(operation, schemas, views, clinical):
     from rest_framework.schemas.openapi import AutoSchema
 
@@ -300,6 +476,10 @@ def refresh_input(operation, schemas, views, clinical):
     cls = getattr(inputs, name, None)
     if cls is None:
         cls = getattr(clinical, name, None)
+    if name in {"SelectionInput", "ApprovalInput"}:
+        from standalone import activity_config
+
+        cls = getattr(activity_config, name)
     if cls is None:
         raise ValueError(f"Missing input serializer for {name}")
     action = operation["operationId"]
@@ -318,6 +498,14 @@ def refresh_input(operation, schemas, views, clinical):
     if issubclass(cls, inputs.Input):
         schema["additionalProperties"] = False
     for field, definition in cls().fields.items():
+        child = getattr(definition, "child", None)
+        if isinstance(child, inputs.Input):
+            # DRF maps nested serializers but omits their strict keys and list
+            # length limit. Both are enforced by these live input serializers.
+            array = schema["properties"][field]
+            array["items"]["additionalProperties"] = False
+            if definition.max_length is not None:
+                array["maxItems"] = definition.max_length
         if isinstance(definition, inputs.Wire):
             schema["properties"][field].update(
                 format="byte", maxLength=definition.max_length
@@ -348,6 +536,11 @@ def install_scopes(path, pattern, method, op, views):
             "404": "No matching scoped resource.",
         }.items():
             op["responses"].setdefault(status, error_response(detail))
+        if action == "rotate":
+            op["responses"]["409"] = error_response(
+                "Another machine now owns an activity selected on this revoked gateway. "
+                "Clear the conflicting selection before re-enrollment."
+            )
     if (
         action
         in {
@@ -379,6 +572,7 @@ def build():
     shared = json.loads((ROOT / "contracts/openapi-v1.json").read_text())["paths"]
     schemas, new_paths = auth_paths()
     new_paths.update(catalogs())
+    new_paths.update(activity_paths())
     new_paths["/health/"] = {
         "get": {
             "operationId": "standalone-health",
@@ -410,7 +604,9 @@ def build():
         if pattern.callback == views.operator:
             action = pattern.default_args["action"]
             allowed = {
-                "get" if action in {"dashboard", "raw", "definitions"} else "post"
+                "get"
+                if action in {"dashboard", "raw", "definitions", "activities"}
+                else "post"
             }
         elif hasattr(pattern.callback, "cls"):
             allowed = set(pattern.callback.cls.http_method_names) & {
@@ -429,6 +625,51 @@ def build():
         if set(src) != allowed:
             raise ValueError(f"{path} documents {list(src)}, view allows {allowed}")
         for method, op in src.items():
+            if op["operationId"] == "lc-dashboard":
+                media = op["responses"]["200"]["content"]["application/json"]
+                media["example"]["activity_setup"] = True
+                properties = media["schema"]["properties"]
+                properties["activity_setup"] = BOOL
+                properties["devices"]["items"].update(
+                    type="object",
+                    properties={
+                        "activity_revision": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "nullable": True,
+                        },
+                        "automation": obj(
+                            {
+                                "state": {
+                                    "type": "string",
+                                    "enum": [
+                                        "active",
+                                        "commissioning",
+                                        "legacy",
+                                        "needs_activity",
+                                        "paused",
+                                        "revoked",
+                                    ],
+                                },
+                                "mode": {
+                                    "type": "string",
+                                    "enum": ["push", "query", "results"],
+                                },
+                                "last_full_sync_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "nullable": True,
+                                },
+                            }
+                        ),
+                        "activities": {
+                            "type": "array",
+                            "items": obj(
+                                {"id": UUID_FIELD, "slug": STRING, "title": STRING}
+                            ),
+                        },
+                    },
+                )
             refresh_input(op, schemas, views, clinical)
             install_scopes(path, pattern, method, op, views)
         paths[path] = src
@@ -438,7 +679,7 @@ def build():
     out: dict[str, Any] = {
         "openapi": "3.0.3",
         "info": {
-            "version": "1.0.0",
+            "version": "1.1.0",
             "title": "Lab Connect standalone HTTP API",
             "description": "A facility-isolated service with local operator sessions and gateway credentials. A receipt acknowledges durable custody in Lab Connect's private database. Clinical posting uses a separate outbound stock CARE JWT session.",
         },

@@ -63,7 +63,11 @@ def restart_and_cancel(bench):
             "Order was already projected while worker was stopped",
         )
         for state in ("on_hold", "active"):
-            bench.care.request("PUT", order_url(bench, issued), {"status": state})
+            bench.care.request(
+                "PUT",
+                order_url(bench, issued),
+                {"status": state, "locations": [bench.site["location"]]},
+            )
     finally:
         worker("start")
     # No operator refresh or analyzer query for the newly created order. The worker
@@ -133,7 +137,11 @@ def in_flight(bench):
     bench.post(f"assignments/{before['id']}/send/", {})
 
     def change():
-        bench.care.request("PUT", order_url(bench, item), {"status": "on_hold"})
+        bench.care.request(
+            "PUT",
+            order_url(bench, item),
+            {"status": "on_hold", "locations": [bench.site["location"]]},
+        )
         answer = bench.query(item, "INFLIGHT")
         check(
             not answer["work"] and answer["status"] == "NF",

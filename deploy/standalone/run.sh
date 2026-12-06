@@ -52,6 +52,7 @@ PY
         ;;
       schema) python scripts/standalone_openapi.py --check ;;
       acceptance)
+        python -m tests.standalone_acceptance.configure
         python -m tests.standalone_acceptance.enrollment
         python -m tests.standalone_acceptance.run
         LAB_UI_SCREENSHOTS="${LAB_UI_SCREENSHOTS:-$LC_STATE/screenshots}" npm --prefix frontend run test:standalone -- --record

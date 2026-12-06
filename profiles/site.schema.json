@@ -202,6 +202,54 @@
         ]
       },
       "minItems": 1
+    },
+    "activities": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "slug"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "maxItems": 300,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition_id",
+          "source_code"
+        ],
+        "properties": {
+          "definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      }
     }
   },
   "required": [
@@ -211,8 +259,47 @@
     "profile",
     "mode",
     "capabilities",
-    "connection",
-    "order_mappings",
-    "result_mappings"
+    "connection"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "activities"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "order_mappings"
+            ]
+          },
+          {
+            "required": [
+              "result_mappings"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "order_mappings",
+        "result_mappings"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "activities"
+            ]
+          },
+          {
+            "required": [
+              "overrides"
+            ]
+          }
+        ]
+      }
+    }
   ]
 }

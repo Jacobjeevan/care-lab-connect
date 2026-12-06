@@ -51,7 +51,12 @@ class HTTP:
         return self.request("POST", path, data)
 
     def get(self, path):
-        return self.request("GET", path)
+        try:
+            return self.request("GET", path)
+        except requests.ConnectionError:
+            # Gunicorn can close an idle HTTP/1.1 connection between successful
+            # observations. Repeat the read on a fresh connection once.
+            return self.request("GET", path)
 
 
 class Stock(HTTP):

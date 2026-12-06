@@ -6,12 +6,13 @@ from collections import Counter
 from datetime import datetime
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .care_api import CareUnavailable, client
+from .activity_config import activity_evidence, activity_mapping_ids, activity_slugs
+from .care_api import CareUnavailable, client, order_in_scope
 from .clinical_models import BenchRoute, ScanCursor, SourceAnalyte, TubeAlias, TubeLink
 from .models import Assignment, Attempt, Device, Issue, Mapping
 from .services import active, expire_attempts, revise_assignment
@@ -92,7 +93,31 @@ def valid_order(order, owner, tube):
     )
 
 
-def approvals(device, definition, tube):
+def specimen_matches(panel, tube):
+    requirements = panel.get("specimen_requirements") or []
+    if not requirements:
+        return True
+    actual = tube.get("specimen_type") or {}
+    linked = (tube.get("specimen_definition") or {}).get("id")
+    matches = []
+    for requirement in requirements:
+        code = requirement.get("type_collected") or {}
+        if (
+            requirement.get("status") == "active"
+            and code.get("system")
+            and code["system"] == actual.get("system")
+            and code.get("code")
+            and code["code"] == actual.get("code")
+            and (not code.get("version") or code["version"] == actual.get("version"))
+            and (not linked or linked == requirement.get("id"))
+        ):
+            matches.append(requirement)
+    return len(matches) == 1
+
+
+def approvals(device, panel, definition, tube):
+    if device.activity_revision is not None and not specimen_matches(panel, tube):
+        return None
     specimen_type = (tube.get("specimen_type") or {}).get("code", "")
     method = (definition.get("method") or {}).get("code", "")
     latest = (
@@ -102,7 +127,13 @@ def approvals(device, definition, tube):
         .order_by("direction", "source_code", "-version")
         .distinct("direction", "source_code")
     )
-    maps = [m for m in latest if str(m.definition_id) == definition["id"]]
+    approved = activity_mapping_ids(device, panel, definition["id"])
+    maps = [
+        m
+        for m in latest
+        if str(m.definition_id) == definition["id"]
+        and (approved is None or str(m.pk) in approved)
+    ]
     result = [m for m in maps if m.direction == "result"]
     order = [
         m
@@ -141,7 +172,7 @@ def warn(device, code, order, detail):
     )
 
 
-def _routed(device, order, tube, definition):
+def _routed(device, order, tube, panel, definition, peers):
     previous = (
         Attempt.objects.filter(
             assignment__device__gateway__tenant=device.gateway.tenant,
@@ -155,9 +186,20 @@ def _routed(device, order, tube, definition):
             assignment__evidence__confirmed_disposition="not_run",
         )
     )
-    if previous.exclude(
-        status__in=["claimed", "expired", "rejected", "canceled", "suppressed"]
-    ).exists():
+    previous_result = SourceAnalyte.objects.filter(
+        assignment__device__gateway__tenant=device.gateway.tenant,
+        assignment__device__gateway__facility_id=device.gateway.facility_id,
+        assignment__service_request_id=order["id"],
+        mapping__definition_id=definition["id"],
+    ).exclude(assignment__device=device, assignment__specimen_id=tube["id"])
+    if (
+        previous.exclude(
+            status__in=["claimed", "expired", "rejected", "canceled", "suppressed"]
+        ).exists()
+        or previous_result.filter(
+            Q(disposition="posted") | Q(attempted_at__isnull=False)
+        ).exists()
+    ):
         warn(
             device,
             "prior_bench_attempt",
@@ -186,13 +228,11 @@ def _routed(device, order, tube, definition):
         and collected(t)
         and t.get("specimen_type", {}).get("code") == tube["specimen_type"].get("code")
     ]
-    peers = Device.objects.filter(
-        gateway__facility_id=device.gateway.facility_id,
-        gateway__tenant=device.gateway.tenant,
-        gateway__revoked=False,
-        status__in=["simulated", "bench_verified"],
-    ).exclude(pk=device.pk)
-    if linked_other or aliquots or any(approvals(p, definition, tube) for p in peers):
+    if (
+        linked_other
+        or aliquots
+        or any(approvals(p, panel, definition, tube) for p in peers)
+    ):
         warn(
             device,
             "choose_route",
@@ -240,13 +280,46 @@ def observation_matches(obs, expected, username):
     )
 
 
-def _assays(device, owner, order, tube, panel):
+def _approved_peers(device, panel):
+    peers = Device.objects.filter(
+        gateway__facility_id=device.gateway.facility_id,
+        gateway__tenant=device.gateway.tenant,
+        gateway__revoked=False,
+        status__in=["simulated", "bench_verified"],
+    ).exclude(pk=device.pk)
+    return [p for p in peers if activity_evidence(p, panel) is not None]
+
+
+def _lock_order(device, order):
+    # Gateway locks serialize one bench. A per-order transaction lock also
+    # serializes different benches revalidating the same assay before the
+    # attempt row is visible. Fail closed on contention, including bulk refresh.
+    key = f"route/{device.gateway.tenant}/{device.gateway.facility_id}/{order['id']}"
+    lock_id = int.from_bytes(
+        hashlib.sha256(key.encode()).digest()[:8], "big", signed=True
+    )
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [lock_id])
+        if not cursor.fetchone()[0]:
+            raise CareUnavailable("This order is being reconciled. Retry the lookup.")
+
+
+def _assays(device, owner, order, tube, panel, selection):
     if (
         not valid_order(order, owner, tube)
+        or selection is None
         or not panel
         or panel.get("status") != "active"
         or any(r["status"] == "final" for r in order.get("diagnostic_reports") or [])
     ):
+        return []
+    if selection != "legacy" and not specimen_matches(panel, tube):
+        warn(
+            device,
+            "specimen_requirement",
+            order,
+            "Verify the selected activity's required specimen and collected tube.",
+        )
         return []
     manual = set()
     if device.mode != "results":
@@ -281,6 +354,7 @@ def _assays(device, owner, order, tube, panel):
                     manual.add(
                         (observation.get("observation_definition") or {}).get("id")
                     )
+    peers = _approved_peers(device, panel)
     assays = []
     for definition in panel.get("observation_result_requirements") or []:
         if (definition.get("facility") or {}).get("id") != str(
@@ -295,7 +369,7 @@ def _assays(device, owner, order, tube, panel):
             continue
         if definition["id"] in manual:
             continue
-        approval = approvals(device, definition, tube)
+        approval = approvals(device, panel, definition, tube)
         if not approval:
             warn(
                 device,
@@ -303,7 +377,11 @@ def _assays(device, owner, order, tube, panel):
                 order,
                 "Check order and result assay approvals.",
             )
-        elif _routed(device, order, tube, definition):
+        elif _routed(device, order, tube, panel, definition, peers):
+            if selection != "legacy":
+                approval.update(
+                    activity_definition_id=panel["id"], activity_approval=selection
+                )
             assays.append(approval)
     return assays
 
@@ -330,8 +408,31 @@ def _project(device, owner, tube):
     for order in orders:
         if not order:
             continue
-        panel = care.panel(order) if valid_order(order, owner, tube) else None
-        assays = _assays(device, owner, order, tube, panel)
+        eligible = valid_order(order, owner, tube)
+        if eligible and device.activity_revision is not None:
+            eligible = order_in_scope(order)
+        panel = care.panel(order) if eligible else None
+        selection = activity_evidence(device, panel) if panel else None
+        stale_message = "Review and approve the current CARE activity requirements."
+        if selection is not None:
+            _lock_order(device, order)
+            Issue.objects.filter(
+                device=device,
+                code="activity_changed",
+                open=True,
+                detail=f"{stale_message} Order {order['id']}.",
+            ).update(
+                open=False, resolution="The current activity matches the approval."
+            )
+        elif (
+            panel
+            and device.activity_bindings.filter(
+                Q(activity_id=panel["id"]) | Q(slug=panel.get("slug", "")),
+                retired_at__isnull=True,
+            ).exists()
+        ):
+            warn(device, "activity_changed", order, stale_message)
+        assays = _assays(device, owner, order, tube, panel, selection)
         # Stock CARE offers the current resource and modification timestamp. The
         # timestamp fences changed-and-restored order state observed between polls.
         observed = {
@@ -348,6 +449,13 @@ def _project(device, owner, tube):
             "panel": (panel or {}).get("id"),
             "panel_version": (panel or {}).get("version"),
         }
+        # Preserve existing digests for a migrated mapping-only deployment.
+        # Per-panel approval identity changes when a panel is removed/re-added.
+        if device.activity_revision is not None:
+            observed["activity_approval"] = selection
+            observed["specimen_definition"] = (
+                tube.get("specimen_definition") or {}
+            ).get("id")
         token = hashlib.sha256(
             json.dumps(observed, sort_keys=True).encode()
         ).hexdigest()
@@ -408,13 +516,27 @@ def _order_labels(device, order_ids):
     return labels
 
 
-def _order_ids(device):
+def _order_ids(device, discovery_cache=None):
+    # Only discovery is shared within a worker pass. Device-specific authority
+    # and native confirmation still fetch the current order, panel and tube.
     care = scoped(device.gateway.facility_id)
-    # Closed orders can vanish from a discovery list; include every existing assignment.
-    existing = Assignment.objects.filter(device=device, parent=None).values_list(
-        "service_request_id", flat=True
+    cache = discovery_cache if discovery_cache is not None else {}
+    slugs = activity_slugs(device)
+    discovered: set[str] = set()
+    for slug in [None] if slugs is None else sorted(set(slugs)):
+        key = (device.gateway.tenant, care.facility, slug)
+        if key not in cache:
+            cache[key] = care.discovery([slug] if slug else None)
+        discovered.update(cache[key])
+    # Orders withdrawn from the active list still need their outstanding work
+    # canceled. Terminal historical work is reconsidered if CARE lists it again.
+    pending = (
+        Assignment.objects.filter(device=device, parent=None)
+        .exclude(status__in=["canceled", "completed", "reconciled", "rejected"])
+        .values_list("service_request_id", flat=True)
+        .distinct()
     )
-    return sorted(care.discovery().union(str(pk) for pk in existing))
+    return sorted(discovered.union(str(pk) for pk in pending))
 
 
 @transaction.atomic
@@ -422,7 +544,13 @@ def _sync_label(device, label):
     device = Device.objects.select_for_update(no_key=True).get(pk=device.pk)
     if not active(device) or device.gateway.revoked:
         return
-    found = scoped(device.gateway.facility_id).tube(label)
+    status, found = scoped(device.gateway.facility_id).label(label)
+    if status == "blocked":
+        # A permission failure, conflict or mismatched scope is not evidence of
+        # cancellation. Keep prior history, deny this dispatch, retry discovery.
+        raise CareUnavailable(
+            "CARE could not confirm a unique specimen in this facility."
+        )
     seen = _project(device, *found) if found else set()
     previous = Assignment.objects.filter(device=device, parent=None, accession=label)
     for item in previous:
@@ -453,25 +581,48 @@ def refresh_for_lease(device):
     return None
 
 
-def reconcile_page(device):
+def reconcile_page(device, discovery_cache=None):
     with transaction.atomic():
         device = Device.objects.select_for_update(no_key=True).get(pk=device.pk)
         if not active(device) or device.gateway.revoked:
             return
         expire_attempts(device)
-    # A complete site-wide pull can take longer than a native barcode deadline.
-    # Discovery runs outside any device lock. The worker commits a single order
-    # per pass; query and pre-transmit confirmation always refresh their own label.
-    order_ids = _order_ids(device)
+    # Keep discovery outside the device lock. Several collected orders can
+    # reach a push bench in one cycle, while a bounded batch lets pending
+    # receipts and slower devices receive their turn. Each label commits alone.
+    order_ids = _order_ids(device, discovery_cache)
     cursor, _ = ScanCursor.objects.get_or_create(device=device)
-    index = cursor.next_offset % len(order_ids) if order_ids else 0
-    if order_ids:
-        for label in sorted(_order_labels(device, [order_ids[index]])):
-            _sync_label(device, label)
-    cursor.next_offset = index + 1 if index + 1 < len(order_ids) else 0
-    if not cursor.next_offset:
+    if not order_ids:
+        cursor.next_offset = 0
         cursor.completed_at = timezone.now()
-    cursor.save(update_fields=["next_offset", "completed_at"])
+        cursor.save(update_fields=["next_offset", "completed_at"])
+        return
+    start = cursor.next_offset % len(order_ids)
+    for index in range(start, min(len(order_ids), start + 4)):
+        order_id = order_ids[index]
+        # This external order UUID identifies a persistent exception without
+        # logging patient identifiers or exposing the body of a CARE error.
+        detail = f"Could not confirm CARE order {order_id}. Check access and connectivity. The worker will retry."
+        problem = Issue.objects.filter(
+            device=device, code="order_sync_failed", detail=detail, open=True
+        )
+        try:
+            for label in sorted(_order_labels(device, [order_id])):
+                _sync_label(device, label)
+        except Exception:
+            Issue.objects.get_or_create(
+                device=device, code="order_sync_failed", detail=detail, open=True
+            )
+        else:
+            problem.update(
+                open=False, resolution="CARE order synchronization recovered."
+            )
+        # A failed order is revisited next sweep. No eligibility or canceled
+        # status is inferred from a failed read.
+        cursor.next_offset = (index + 1) % len(order_ids)
+        if cursor.next_offset == 0:
+            cursor.completed_at = timezone.now()
+        cursor.save(update_fields=["next_offset", "completed_at"])
 
 
 def dashboard_clinical_links(facility_id):

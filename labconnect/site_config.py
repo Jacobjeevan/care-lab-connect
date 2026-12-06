@@ -83,7 +83,14 @@ class Operator:
 
 
 def apply(
-    operator, config, stage, *, barcode=None, receipt_id=None, connection_checked=False
+    operator,
+    config,
+    stage,
+    *,
+    barcode=None,
+    receipt_id=None,
+    connection_checked=False,
+    preview=None,
 ):
     """Run one resumable operator action through the facility API."""
     validate_site(config)
@@ -127,11 +134,47 @@ def apply(
             },
         )
         return {"id": ident, "commissioned": True}
+    if stage in {"preview-activities", "approve-activities"}:
+        if "activities" not in config or not snapshot.get("activity_setup"):
+            raise ConfigError(
+                "Use an activity manifest on a standalone installation with activity assignment support."
+            )
+        selection = {
+            "activities": config["activities"],
+            "overrides": config.get("overrides", []),
+        }
+        endpoint = f"devices/{ident}/activities/"
+        if stage == "preview-activities":
+            return operator.call(endpoint + "preview/", selection)
+        if (
+            not isinstance(preview, dict)
+            or type(preview.get("expected_revision")) is not int
+            or not isinstance(preview.get("preview_token"), str)
+        ):
+            raise ConfigError(
+                "Approve using --preview-file from the reviewed preview of this manifest."
+            )
+        if preview.get("blockers"):
+            raise ConfigError(
+                "Resolve the reported blockers and preview the manifest again."
+            )
+        return operator.call(
+            endpoint,
+            {
+                **selection,
+                "expected_revision": preview["expected_revision"],
+                "preview_token": preview["preview_token"],
+            },
+        )
     if not device["commissioning"].get("receipt_id"):
         raise ConfigError(
             "Complete and record the commissioning run before approving this manifest."
         )
     if stage in {"approve-order", "approve-result"}:
+        if "activities" in config:
+            raise ConfigError(
+                "Use preview-activities and approve-activities for an activity manifest."
+            )
         direction = stage.removeprefix("approve-")
         approvals = []
         for mapping in config[direction + "_mappings"]:
@@ -159,6 +202,8 @@ def main(argv=None):
             "check",
             "bind",
             "commission",
+            "preview-activities",
+            "approve-activities",
             "approve-order",
             "approve-result",
             "activate-simulation",
@@ -184,6 +229,11 @@ def main(argv=None):
         type=Path,
         help="Private file containing the current operator's CARE access token. Otherwise prompt.",
     )
+    parser.add_argument(
+        "--preview-file",
+        type=Path,
+        help="Reviewed JSON returned by preview-activities. Required for approve-activities.",
+    )
     parser.add_argument("--receipt-id")
     parser.add_argument("--barcode")
     parser.add_argument("--connection-checked", action="store_true")
@@ -204,6 +254,14 @@ def main(argv=None):
             parser.error("Local operator credentials require --labconnect.")
         if args.token_file and not args.care:
             parser.error("--token-file requires legacy plug-in mode (--care).")
+        if args.action in {"preview-activities", "approve-activities"} and args.care:
+            parser.error(
+                "Activity selection requires a standalone Lab Connect installation."
+            )
+        if args.action == "approve-activities" and not args.preview_file:
+            parser.error(
+                "Pass --preview-file with the reviewed preview before approving."
+            )
         op = Operator(url, config["facility_id"])
         try:
             if args.care:
@@ -232,6 +290,9 @@ def main(argv=None):
                 barcode=args.barcode,
                 receipt_id=args.receipt_id,
                 connection_checked=args.connection_checked,
+                preview=json.loads(args.preview_file.read_text())
+                if args.preview_file
+                else None,
             )
         finally:
             op.close()

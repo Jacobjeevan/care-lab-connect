@@ -1,0 +1,28 @@
+{
+  "automatic_native_pushes": 2,
+  "clinician_verified_stock_report": "final",
+  "discovery_scope": "stock CARE location only",
+  "elapsed_seconds": 38.715,
+  "machines": 3,
+  "machines_with_completed_discovery_sweep": 3,
+  "measured_at": "2026-12-06T15:18:10.820965+00:00",
+  "native_barcode_query": "OK",
+  "native_chemistry_frames": 2,
+  "operator_http_requests": 0,
+  "orders_placed_while_worker_stopped": 5,
+  "out_of_scope_order": {
+    "assignments": 0,
+    "native_query": "NF",
+    "reports": 0
+  },
+  "preliminary_observations": 11,
+  "preliminary_reports": 4,
+  "same_assays_unselected_activity": {
+    "assignments": 0,
+    "native_query": "NF",
+    "reports": 0,
+    "unsolicited_reading_held": true
+  },
+  "status": "pass",
+  "stock_orders_after_configuration": 6
+}

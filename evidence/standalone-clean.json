@@ -1,6 +1,6 @@
 {
   "status": "pass",
-  "started_at": "2026-12-06T14:30:47.947259+00:00",
+  "started_at": "2026-12-06T15:12:01.605260+00:00",
   "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
   "care_revision": "cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0",
   "care_fe_revision": "ce84840af1d125808d0f202285c530648d00da0b",
@@ -10,58 +10,54 @@
         "make",
         "teardown"
       ],
-      "started_at": "2026-12-06T14:30:48.128658+00:00",
+      "started_at": "2026-12-06T15:12:01.941176+00:00",
       "exit_code": 0,
-      "elapsed_seconds": 4.702
+      "elapsed_seconds": 6.066
     },
     {
       "command": [
         "make",
         "verify"
       ],
-      "started_at": "2026-12-06T14:30:52.883672+00:00",
+      "started_at": "2026-12-06T15:12:08.048934+00:00",
       "exit_code": 0,
-      "elapsed_seconds": 449.35
+      "elapsed_seconds": 546.948
     }
   ],
+  "release": "0.3.0",
   "prior_attempts": [
     {
-      "started_at": "2026-12-06T14:15:20.417309+00:00",
-      "elapsed_seconds": 233.948,
-      "last_exit_code": 2,
-      "reason": "The deployment shell was edited during the long-running stock build. Bash read changed input at its previous byte offset. The completed script passed bash -n and was frozen before retry."
-    },
-    {
-      "started_at": "2026-12-06T14:19:44.482964+00:00",
-      "elapsed_seconds": 422.888,
-      "last_exit_code": 2,
-      "reason": "The additional authority test expected HTTP 200 from cancel. Stock CARE returned 204. The assertion was corrected; the authority cases passed on a real fresh bench before restarting the complete clean run."
+      "started_at": "2026-12-06T15:04:49.737180+00:00",
+      "command": "make teardown && make verify",
+      "failure": "An observer dashboard GET lost its persistent HTTP connection. No application process exited. The observer now retries one read-only GET after connection loss."
     }
   ],
   "cluster_fingerprints_before": {
-    "stockdb": "c3020a5c4011dae5747c",
-    "appdb": "c7fa2f2437bf45360c28"
+    "stockdb": "f1fa8e786396b4fda3e3",
+    "appdb": "939d7dcaf9d41655821c"
   },
   "prior_project_volume_count": 2,
   "project_volumes_after_teardown": 0,
   "app_venv_absent_before_verify": true,
   "stock_venv_absent_before_verify": true,
   "cluster_fingerprints_after": {
-    "stockdb": "7441f09837879f013395",
-    "appdb": "d482f224c6427f8d7b45"
+    "stockdb": "30f7f30b313b89757d13",
+    "appdb": "48e7b61cfb1ec7acac3d"
   },
   "verification_checks": 17,
-  "wire_and_clinical_checks": 12,
+  "wire_and_clinical_checks": 13,
   "sha256": {
-    "evidence/standalone-checks.json": "e0d74998e6677db82f32aa26923a1da12ca210a9dc0424dd040c86dcf7d9c78a",
-    "evidence/standalone-acceptance.json": "f6e7f660da217421ff19e7f11ee625b53bc827f42137733a6df98f6189b38878",
-    "evidence/standalone-operator.json": "da32628cfdceafc19177525729c6147c9aeb8ae1e1894e394af231c903073734",
-    "evidence/standalone-console.mp4": "0d723880c9bbdee67ad0c708038ebfc07a25391b2f409d0f584e85e295fd4ac8",
+    "evidence/configure-once-installer.json": "bbc531ebc7ea89355c2c47455b8c1472bd05cbb9a36568bc7741ac255f5ea277",
+    "evidence/configure-once-workflow.json": "9532380bf7f2a32e63dbfb8fe9106f105b3a182700909a18101672391be2d0fa",
+    "evidence/standalone-checks.json": "a289998d352a7ca7dc71ace8c1500a49abb3488b88b3e5576f96b3f8b2430b25",
+    "evidence/standalone-acceptance.json": "dad946fedaf228b52d4a15b82f802aa1e022a94b7d52b8ba80c5a87f49692f93",
+    "evidence/standalone-operator.json": "4c01b4b60bf80e89b70bb0b879a5b6374e94d702e713af4f3910229efa1f0a03",
+    "evidence/standalone-console.mp4": "3b96514a33b8d0dd921432f4ba2466b63f8eed34f11e20b38f12b1d03b54886d",
     "evidence/standalone-edge.json": "4c95f65ba2934ee6a3784cb426faba2d4f740d75704b34ed880d04def16557ad",
-    "evidence/standalone-second-site.json": "bbbe1310018d2ad46ef27661e527618670ea2a8034376bfd31f5ca2e9750b6ac",
-    "evidence/standalone-restore-check.json": "7120822c7a20c202afbb356a527159ca70136f3f606d4257c9143db97429496b",
-    "evidence/standalone-log-check.json": "fc12a80079517f12c4daa14b89ff7d02fa8767c1a41bf3354b07fd4f362d3bd7",
-    "dist/care_labconnect-0.2.0-py3-none-any.whl": "b11b7ac6592d993dd03d2e3ed4f9a20f092ade418fb76481dfefa5c587d3078a",
+    "evidence/standalone-second-site.json": "8e99ee5b2b3cc9d80f8a9175069f8c19d251a603c69f4dd855b59ea156315e29",
+    "evidence/standalone-restore-check.json": "ad49d8e32bb1e2b0638d136ef3838982e6bb6935823b28f8f28ece9c998f8373",
+    "evidence/standalone-log-check.json": "5458bb5adfdbdf1ba54bbf2f6af32cc257812cd00e0b0bf6e5b42c4987aa9c4d",
+    "dist/care_labconnect-0.3.0-py3-none-any.whl": "73c458415f367593de19062c96b9b4fab235346be17340c6958a8d3d40cccb63",
     "dist/labconnect-agent-linux-amd64": "042cfab330dd2d4cffb80b79d0575120886d6cdb6a0d7a5caa5f541b2716e6ed",
     "dist/labconnect-agent-linux-amd64.zip": "b674747a74f51934f5c4965cf981da922a097ad4dc493de98c01daffe5867c0c",
     "dist/labconnect-agent-windows-amd64.exe": "93783190795e78e4c2694011a0d63a6e656fe66c32e5ac935fb93d2e54c053ec",
@@ -71,6 +67,6 @@
     "frontend/package-lock.json": "7716da6ed40b5bbd14f1f21378260da8ab8813686180a70a8b0b52ec666e658c",
     "agent/go.sum": "d2b46387aede032cf8ac1dbe855eb9e106997c7cfef52c280086facf1533c7fc"
   },
-  "finished_at": "2026-12-06T14:38:22.435285+00:00",
-  "elapsed_seconds": 454.488
+  "finished_at": "2026-12-06T15:21:15.231722+00:00",
+  "elapsed_seconds": 553.626
 }

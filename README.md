@@ -9,7 +9,7 @@ Lab Connect is a standalone laboratory instrument service. It runs its own Care 
 
 ## Connect an existing CARE site
 
-Install Lab Connect on its own host or container platform, provision a CARE service account in the laboratory’s organization, and configure the CARE API URL, facility UUID and laboratory order locations. Give technicians local Lab Connect accounts. They sign in to the console to commission devices, approve mappings, monitor the worklist and resolve exceptions. Clinical staff review and release reports in CARE with their own accounts. [Standalone installation and permissions](docs/standalone.md) · [Operator walkthrough](docs/frontend.md)
+Connect the service to one CARE facility and choose the locations that supply the laboratory's worklist. Commission each machine once, select its CARE activities and approve how its assays correspond to CARE's specimen and observation definitions. The worker periodically fetches service requests. Depending on its mode, an analyzer receives work automatically, requests it when a tube is scanned, or sends results for an existing order. Readings go into a preliminary CARE report for clinical verification. Staff use Lab Connect for setup and exceptions. [Configure a machine once](docs/configure-once.md) · [Standalone installation and permissions](docs/standalone.md) · [Operator console](docs/frontend.md)
 
 ## Try the synthetic lab
 
@@ -41,6 +41,6 @@ The synthetic lab starts two independent applications. Lab Connect opens at `htt
 | Interface definitions and model-specific evidence | [Standalone OpenAPI](contracts/standalone-openapi-v1.json) · [Profiles](profiles) · [Independent simulators](simulators) |
 | Production containers and synthetic acceptance | [Deployment](deploy/standalone) · [Live tests](tests/standalone_acceptance) |
 
-[Walkthrough video](evidence/standalone-walkthrough.mp4) · [Verification](docs/verification.md) · [API contract](docs/standalone-contract.md) · [Profile author guide](docs/profiles.md) · [Physical qualification form](docs/bench-signoff.md)
+[Watch machine setup and CARE reporting (43 seconds)](evidence/configure-once-walkthrough.mp4) · [Verification](docs/verification.md) · [API contract](docs/standalone-contract.md) · [Profile author guide](docs/profiles.md) · [Physical qualification form](docs/bench-signoff.md)
 
 The previous embedded CARE plugin is available for existing installations through `make -f deploy/legacy.mk`. Its registration, tables and event journal belong only to that deployment. [Legacy installation](docs/install.md)

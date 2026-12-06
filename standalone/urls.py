@@ -7,7 +7,15 @@ urlpatterns = [
     for action in ["enroll", "config", *views.EDGE_INPUTS]
 ]
 operator_prefix = "v1/facilities/<uuid:facility_id>/"
-for action in ["enroll", "dashboard", "devices", "mappings", "refresh", "definitions"]:
+for action in [
+    "enroll",
+    "dashboard",
+    "devices",
+    "mappings",
+    "refresh",
+    "definitions",
+    "activities",
+]:
     urlpatterns.append(
         path(
             operator_prefix + action + "/",
@@ -44,5 +52,18 @@ urlpatterns.append(
         name="lc-profile-pause",
     )
 )
+
+for suffix, action in [
+    ("activities/preview/", "activity-preview"),
+    ("activities/", "activity-approve"),
+]:
+    urlpatterns.append(
+        path(
+            operator_prefix + "devices/<uuid:pk>/" + suffix,
+            views.operator,
+            {"action": action},
+            name="lc-" + action,
+        )
+    )
 
 urlpatterns.append(path("v1/auth/", include(operators.auth_urlpatterns)))

@@ -4,12 +4,14 @@ import os
 import secrets
 import shlex
 
-from deploy.demo.terminology import VALUESETS
+from deploy.demo.terminology import LOCAL, PANELS, VALUESETS
 from tests.acceptance.client import private_json
 from tests.acceptance.seed import catalogue, order
 from tests.standalone_acceptance.client import STATE, Stock, load, private_text
 
 PERMISSIONS = (
+    "can_list_facility_locations",
+    "can_read_specimen_definition",
     "can_read_specimen",
     "can_read_service_request",
     "can_read_activity_definition",
@@ -20,6 +22,37 @@ PERMISSIONS = (
 )
 
 
+def guard_stock_fixture():
+    from django.apps import apps
+    from django.conf import settings
+
+    if (
+        os.environ.get("DJANGO_SETTINGS_MODULE") != "stock_settings"
+        or apps.is_installed("labconnect")
+        or settings.DATABASES["default"]["HOST"] not in {"127.0.0.1", "localhost"}
+    ):
+        raise RuntimeError("Use the isolated stock CARE fixture deployment")
+
+
+def grant_fixture_permissions(site):
+    from care.emr.models.organization import FacilityOrganizationUser
+    from care.security.models import PermissionModel, RolePermission
+
+    guard_stock_fixture()
+    membership = FacilityOrganizationUser.objects.get(
+        user__external_id=site["service_account_id"],
+        user__is_service_account=True,
+        user__is_superuser=False,
+        organization__facility__external_id=site["facility_id"],
+        role__name="Standalone integration " + site["site"],
+    )
+    for slug in PERMISSIONS:
+        RolePermission.objects.get_or_create(
+            role=membership.role, permission=PermissionModel.objects.get(slug=slug)
+        )
+    return membership.user.username
+
+
 def bootstrap(*, existing_terminology=False):
     # These imports and DB grants are exclusively for provisioning the stock CARE lab.
     from care.emr.models import Encounter, EncounterOrganization, Organization, Patient
@@ -27,19 +60,11 @@ def bootstrap(*, existing_terminology=False):
     from care.emr.models.organization import FacilityOrganizationUser
     from care.emr.models.valueset import ValueSet
     from care.facility.models import Facility
-    from care.security.models import PermissionModel, RoleModel, RolePermission
+    from care.security.models import RoleModel
     from care.users.models import User
-    from django.apps import apps
-    from django.conf import settings
     from django.db import transaction
 
-    db = settings.DATABASES["default"]
-    if (
-        os.environ.get("DJANGO_SETTINGS_MODULE") != "stock_settings"
-        or apps.is_installed("labconnect")
-        or db["HOST"] not in {"127.0.0.1", "localhost"}
-    ):
-        raise RuntimeError("Use the dedicated loopback stock CARE fixture deployment")
+    guard_stock_fixture()
     site = secrets.token_hex(3)
 
     def account(label):
@@ -152,10 +177,6 @@ def bootstrap(*, existing_terminology=False):
         role = RoleModel.objects.create(
             name="Standalone integration " + site, contexts=["facility"]
         )
-        for name in PERMISSIONS:
-            RolePermission.objects.create(
-                role=role, permission=PermissionModel.objects.get(slug=name)
-            )
         FacilityOrganizationUser.objects.create(
             user=service, role=role, organization=unit
         )
@@ -176,13 +197,18 @@ def bootstrap(*, existing_terminology=False):
     }
     private_json(STATE / "care-actor.json", {**human, "facility_id": fid})
     private_text(STATE / "care-service.password", integration["password"] + "\n")
+    private_json(STATE / "seed.json", dataset)
+    return dataset
+
+
+def write_connection(dataset, username):
     environment = {
-        "CARE_FACILITY_ID": fid,
-        "LABCONNECT_FACILITY_ID": fid,
-        "CARE_SERVICE_USERNAME": integration["username"],
+        "CARE_FACILITY_ID": dataset["facility_id"],
+        "LABCONNECT_FACILITY_ID": dataset["facility_id"],
+        "CARE_SERVICE_USERNAME": username,
         "CARE_SERVICE_PASSWORD_FILE": str((STATE / "care-service.password").resolve()),
         "CARE_LOCATION_IDS": dataset["location"],
-        "CARE_ENCOUNTER_IDS": dataset["encounter"],
+        "CARE_ENCOUNTER_IDS": "",
     }
     private_text(
         STATE / "care-connection.env",
@@ -190,8 +216,6 @@ def bootstrap(*, existing_terminology=False):
             f"export {key}={shlex.quote(value)}\n" for key, value in environment.items()
         ),
     )
-    private_json(STATE / "seed.json", dataset)
-    return dataset
 
 
 def main(*, existing_terminology=False):
@@ -204,12 +228,46 @@ def main(*, existing_terminology=False):
         if (STATE / "seed.json").exists()
         else bootstrap(existing_terminology=existing_terminology)
     )
+    write_connection(site, grant_fixture_permissions(site))
     care = Stock(load("care-actor.json"))
-    catalogue(care, site, STATE / "seed.json")
-    for key, panel in (("scan", "cbc"), ("send", "cbc"), ("chem", "chem")):
-        if key not in site["orders"]:
-            site["orders"][key] = order(care, site, panel, key)
+    specimens = site.setdefault("specimen_definitions", {})
+    for kind, _ in PANELS.values():
+        if kind not in specimens:
+            definition = care.post(
+                care.core + "specimen_definition/",
+                {
+                    "slug_value": "synthetic-" + kind.lower(),
+                    "title": f"Synthetic {kind} specimen",
+                    "description": "Synthetic analyzer acceptance tube",
+                    "status": "active",
+                    "type_collected": {"system": LOCAL, "code": kind, "display": kind},
+                },
+            )
+            specimens[kind] = {"slug": definition["slug"], "id": definition["id"]}
             private_json(STATE / "seed.json", site)
+    catalogue(
+        care,
+        site,
+        STATE / "seed.json",
+        extra_panels={
+            "cbc_auto": ("cbc", "Synthetic automatic CBC panel"),
+            "cbc_unrouted": ("cbc", "Synthetic unassigned CBC panel"),
+        },
+    )
+    for key, panel in (("scan", "cbc"), ("send", "cbc"), ("chem", "chem")):
+        label = key
+        previous = site["orders"].get(key)
+        if previous:
+            request = care.get(
+                care.core + "service_request/" + previous["service_request"] + "/"
+            )
+            if site["location"] in [loc["id"] for loc in request.get("locations", [])]:
+                continue
+            # A sample from an earlier encounter-only demo is retained as-is.
+            # Fresh orders use the location selected by the guided installer.
+            label += secrets.token_hex(3)
+        site["orders"][key] = order(care, site, panel, label)
+        private_json(STATE / "seed.json", site)
     print(
         f"Provisioned {len(site['orders'])} stock CARE orders and {len(site['definitions'])} assay definitions."
     )

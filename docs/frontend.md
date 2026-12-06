@@ -8,13 +8,19 @@ The dashboard refreshes every 30 seconds. A failed refresh clears the previous s
 
 ## Operator workflow
 
-1. In **Facility setup**, issue an enrolment credential and enter it at the gateway. Bind the instrument to an approved profile and its serial or Ethernet connection. A CBC device selects barcode query, order delivery or results-only workflow. Chemistry uses the serial results-only profile.
-2. Run a labelled commissioning tube. Under **Commissioning**, select the instrument and its test receipt, scan the barcode, and confirm the connection. Inspect each source assay, literal value, unit and mapping status.
-3. Under **Mapping approvals**, select an instrument, direction and source assay. Search the active CARE definitions at this facility by title and choose the precise definition. Review units, specimen, method and coding system. Order and result approvals have independent revision histories.
-4. Activate under **Commissioning** when the required mappings and evidence exist. The reference profiles provide synthetic qualification only. During downtime, pause a single source or put its profile revision on hold across this facility. Lifting a source hold preserves a separate profile hold.
-5. **Bench overview** shows connection and receipt evidence, pending items, oldest pending age and exceptions. Under **Worklist**, filter by accession or device, see assigned assay codes and delivery evidence, and open the originating CARE order. Use **Tube routing** to scan a tube and approve a short alias, associate another order from the encounter, or select a bench for an ordered assay. The lookup uses exact facility-scoped accession or approved alias.
-6. A linked observation adds **View CARE report** and **Result provenance** to its work item. Provenance includes instrument and receipt times, flags, intervals, run and mapping identities. **Clinical review** shows each held analyte, its original CARE value and proposed source value. Preview the current mapping and record a clinical decision with a note. The CARE report retains its own review and release controls.
-7. Resolve an uncertain delivery after checking the bench and documenting whether the assay ran. A permitted rerun requires a separate decision and reason. Closing a dialog cancels that action.
+Use **Facility setup** to enrol a gateway and bind the instrument's profile, connection and workflow. Run a labelled test tube, then use **Commissioning** to confirm its receipt against the scanned label and instrument output. Under **Machine setup**, select the activities this machine performs, review the CARE specimen and observation requirements, and approve the matching assay codes and units. Return to **Commissioning** to activate the qualified directions. [Configure a machine once](configure-once.md) · [Physical qualification](bench-signoff.md)
+
+Clinicians place their usual CARE orders and the lab uses its normal tube labels. The background worker updates work from CARE. Query-capable analyzers request assays when the tube is scanned. Push-mode analyzers receive eligible orders automatically. Results-only instruments submit measured values with their tube identifiers. CARE users verify preliminary reports in the clinical workflow.
+
+| In the console | When to use it |
+| --- | --- |
+| **Bench overview** | Check readiness and the last complete CARE sync for each machine. Inspect exceptions, connection and receipt history, pending items and the oldest pending age. |
+| **Worklist** | Filter by accession or device, inspect assigned assay codes and delivery evidence, or open the originating CARE order and report. **Result provenance** includes instrument and receipt times, flags, intervals, run and mapping identities. |
+| **Tube routing** | Approve a short alias, associate another order from the encounter, or resolve which of two eligible machines should perform an assay. The lookup uses the exact facility accession or an approved alias. |
+| **Clinical review** | Compare a held analyte with its original CARE value and proposed source value. Preview the current mapping and record the decision with a note. Signed results follow the laboratory's CARE amendment procedure. |
+| **Mapping approvals** | Inspect order and result mapping history. Individual mapping edits remain available for legacy devices. Use **Machine setup** to change mappings for a machine with a saved activity selection. |
+
+If order delivery is uncertain, check the instrument log and record whether the assay ran. A rerun requires a separate decision and reason. For planned downtime, a manager can pause one device or place a profile revision on hold across the facility.
 
 Native **Open CARE order** and **View CARE report** links use the configured `CARE_WEB_URL`. The clinical user signs into that CARE installation separately. Lab Connect keeps its operator session on its own host. In the demo the clinical site is `http://localhost:3001`.
 

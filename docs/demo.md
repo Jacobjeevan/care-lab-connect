@@ -13,8 +13,18 @@ The automated demo closes the instrument connections when its checks finish. Its
 
 ## Run a fresh sample
 
-Run `make interactive`. Use `scan` for a fresh CBC barcode query, `push` for an explicit order and `chemistry` for a serial result. Each command creates a synthetic order, collects its specimen and shows the values read back from its preliminary CARE report. Use `label` to obtain a fresh barcode, then enter `scan LABEL` with that barcode. Type `quit` to close the simulated instruments and edge process.
+Run `make interactive`. The bench commissions three simulated machines and assigns each a distinct CARE activity. At the `lab>` prompt, each routine command places an ordinary service request in stock CARE, records collection and reads the resulting preliminary report back from CARE.
+
+| Command | What happens at the bench |
+| --- | --- |
+| `scan` | The query-mode CBC analyzer scans the tube, receives its eligible assay codes and returns WBC, haemoglobin and platelet results over MLLP. |
+| `push` | CARE receives an order for the other CBC activity. The worker discovers it and the gateway delivers it to the push-mode analyzer. The simulator acknowledges delivery and returns three readings on that machine's own connection. |
+| `chemistry` | The results-only chemistry analyzer sends serum glucose and creatinine over its serial connection. Lab Connect matches the accession and posts the two readings. |
+| `label`, then `scan LABEL` | Print a fresh query-mode tube accession and scan that exact barcode later. |
+| `quit` | Close the simulated instruments and gateway. |
+
+After commissioning, these commands run without a Lab Connect operator session request. The interactive evidence records the native assay codes or serial acknowledgements, the report status and the number of operator API requests. [Interactive run](../evidence/standalone-interactive.json) · [Configure a machine once](configure-once.md)
 
 `make stop` stops the services and preserves local data. `make teardown` removes this checkout’s synthetic volumes and generated credentials. The demo uses different PostgreSQL instances and accounts for the two applications. The gateway uses verified TLS over loopback. Its chemistry driver exchanges real frames with an OS pseudoterminal.
 
-[Walkthrough video](../evidence/standalone-walkthrough.mp4) · [Live acceptance events](../evidence/standalone-acceptance.json) · [Verification](verification.md)
+[Configure-once walkthrough](../evidence/configure-once-walkthrough.mp4) · [Worklist and exception walkthrough](../evidence/standalone-walkthrough.mp4) · [Live acceptance events](../evidence/standalone-acceptance.json) · [Verification](verification.md)

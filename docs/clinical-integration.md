@@ -5,10 +5,11 @@ Lab Connect uses public UUIDs in paths and payloads throughout. All requests ori
 | Step | Stock CARE route under `/api/v1/` | How it is used |
 | --- | --- | --- |
 | Authenticate the integration | `auth/login/`, `auth/token/refresh/` | Obtain and refresh a JWT for a dedicated service account with membership in the laboratory organization |
-| Discover work | `facility/{facility}/service_request/` | Page through active orders filtered by configured location or encounter. Re-read known order IDs when reconciling work |
+| Discover work | `facility/{facility}/service_request/` | The worker periodically pages through active orders for the selected activities and order locations or encounters. It rechecks outstanding assignments when CARE changes or withdraws work |
 | Resolve a label | `facility/{facility}/specimen/retrieve_by_accession_identifier/` | Match the exact accession and re-read its order, facility and linked specimen. A short alias must resolve to the same current specimen |
-| Expand an ordered panel | `facility/{facility}/activity_definition/{slug}/`, `observation_definition/` | Match the order’s linked activity UUID and required observation UUIDs to approved facility, device, specimen and method mappings |
-| Review or queue dispatch | Lab Connect facility worklist | A technician selects available work. The native gateway requests the assignment and rechecks eligibility before the first write |
+| Configure the machine | `facility/{facility}/activity_definition/`, `facility/{facility}/specimen_definition/{slug}/`, `observation_definition/` | Select the facility’s CARE activities. Review their specimen and observation requirements against supported machine codes, specimen and units, then save the selection once |
+| Expand the order | `facility/{facility}/activity_definition/{slug}/` | Re-read the activity on the service request. Compare the exact activity, specimen and observation identities and clinical definitions with the approved machine configuration |
+| Dispatch the eligible work | Lab Connect worker and native gateway | The worker builds the machine worklist from CARE. In push mode the gateway receives the eligible assignment automatically and rechecks it before transmission. In query mode the machine requests work by scanning the tube |
 | Create a preliminary report | `patient/{patient}/diagnostic_report/` | Resolve the specific patient and order, persist a local write intent, issue a report request and verify the CARE report UUID |
 | Add a measured analyte | `patient/{patient}/diagnostic_report/{report}/upsert_observations/` | Send one analyte at a time, read back the analyte identity and observed value, retain the link with receipt and mapping evidence |
 | Review and release | Existing CARE facility order and diagnostic report pages | The reviewer signs into CARE with a personal clinical account. Lab Connect opens the existing CARE route |

@@ -38,17 +38,38 @@ def run(temp, stages):
 
 
 def qualify(
-    temp, stages, api, site, login_args, *, backend_url=None, verify_result=None
+    temp,
+    stages,
+    api,
+    site,
+    login_args,
+    *,
+    backend_url=None,
+    verify_result=None,
+    verify_contract=None,
 ):
     """Exercise the same released manifest, CLI stages, edge and wire on either installation."""
     gate = api.post(api.lab + "enroll/", {"name": "Second site reference gateway"})
-    conf = json.loads((ROOT / "profiles/sites/demo-west.json").read_text())
+    standalone = backend_url is not None
+    manifest = "demo-west-activities.json" if standalone else "demo-west.json"
+    conf = json.loads((ROOT / "profiles/sites" / manifest).read_text())
     port = free_port()
     conf.update(facility_id=site["facility_id"], gateway_id=gate["gateway_id"])
     conf["connection"]["listen"] = f"127.0.0.1:{port}"
-    for direction in ("order_mappings", "result_mappings"):
-        for mapping in conf[direction]:
-            mapping["definition_id"] = site["definitions"][mapping["source_code"]]["id"]
+    if standalone:
+        catalog_response = api.get(api.lab + "activities/")
+        if verify_contract:
+            verify_contract("activities/", "get", catalog_response)
+        catalog = catalog_response["results"]
+        matches = [a for a in catalog if a["slug"] == site["panels"]["cbc"]]
+        check(len(matches) == 1, "Expected one exact second-site CBC activity")
+        conf["activities"] = [{"id": matches[0]["id"], "slug": matches[0]["slug"]}]
+    else:
+        for direction in ("order_mappings", "result_mappings"):
+            for mapping in conf[direction]:
+                mapping["definition_id"] = site["definitions"][mapping["source_code"]][
+                    "id"
+                ]
     path = temp / "site.json"
     private_json(path, conf)
 
@@ -76,7 +97,7 @@ def qualify(
 
     device = cli("bind")
     check(cli("bind")["id"] == device["id"], "Binding retry duplicated a device")
-    cli("approve-order", fail=True)
+    cli("activate-simulation" if standalone else "approve-order", fail=True)
     stages.append("binding_replay_and_precommission_hold")
     with contextlib.ExitStack() as stack:
         relay = Relay(temp, backend_url=backend_url)
@@ -111,26 +132,77 @@ def qualify(
             "--connection-checked",
         )
         stages.append("real_mllp_receipt_commissioned")
-        cli("approve-result")
-        check(
-            "HTTP 400" in cli("activate-simulation", fail=True),
-            "Activation was not gated on separate order approvals",
-        )
-        ack = cli("approve-order")
-        check(ack == cli("approve-order"), "Retry produced a new mapping revision")
-        check(
-            all(m["version"] == 1 for m in ack["approvals"]),
-            "Expected initial mapping revisions",
-        )
-        conf["order_mappings"][0]["expected_version"] = 8
-        private_json(path, conf)
-        check(
-            "HTTP 409" in cli("approve-order", fail=True),
-            "Unexpected approval version accepted",
-        )
-        stages.append("separate_approvals_version_replay_and_stale_conflict")
-        conf["order_mappings"][0]["expected_version"] = 0
-        private_json(path, conf)
+        if standalone:
+            check(
+                "HTTP 400" in cli("activate-simulation", fail=True),
+                "Draft device activated without activity approval",
+            )
+            reviewed = cli("preview-activities")
+            if verify_contract:
+                verify_contract("devices/{pk}/activities/preview/", "post", reviewed)
+            check(
+                not reviewed["blockers"] and reviewed["expected_revision"] == 0,
+                "New site's profile did not match initial catalog",
+            )
+            panel = reviewed["activities"][0]
+            check(
+                panel["id"] == conf["activities"][0]["id"],
+                "Preview selected a different activity",
+            )
+            check(
+                any(row["type"] == "EDTA" for row in panel["specimens"]),
+                "Preview omitted the CARE specimen definition",
+            )
+            expected = {
+                site["definitions"][code]["id"]: code for code in ("HGB", "WBC", "PLT")
+            }
+            check(
+                {row["id"]: row["source_code"] for row in panel["observations"]}
+                == expected,
+                "Preview resolved an unintended definition or analyzer assay",
+            )
+            preview_file = temp / "reviewed.json"
+            private_json(preview_file, reviewed)
+            confirmation = ("approve-activities", "--preview-file", str(preview_file))
+            ack = cli(*confirmation)
+            if verify_contract:
+                verify_contract("devices/{pk}/activities/", "post", ack)
+            check(
+                ack == cli(*confirmation) and ack["activity_revision"] == 1,
+                "Replaying the approval altered the persisted revision",
+            )
+            private_json(preview_file, {**reviewed, "expected_revision": 8})
+            check(
+                "HTTP 409" in cli(*confirmation, fail=True),
+                "Stale activity confirmation was accepted",
+            )
+            stages.extend(
+                [
+                    "exact_stock_activity_specimen_and_observations_previewed",
+                    "single_approval_replay_and_stale_revision_conflict",
+                ]
+            )
+        else:
+            cli("approve-result")
+            check(
+                "HTTP 400" in cli("activate-simulation", fail=True),
+                "Activation was not gated on separate order approvals",
+            )
+            ack = cli("approve-order")
+            check(ack == cli("approve-order"), "Retry produced a new mapping revision")
+            check(
+                all(m["version"] == 1 for m in ack["approvals"]),
+                "Expected initial mapping revisions",
+            )
+            conf["order_mappings"][0]["expected_version"] = 8
+            private_json(path, conf)
+            check(
+                "HTTP 409" in cli("approve-order", fail=True),
+                "Unexpected approval version accepted",
+            )
+            stages.append("separate_approvals_version_replay_and_stale_conflict")
+            conf["order_mappings"][0]["expected_version"] = 0
+            private_json(path, conf)
         cli("activate-simulation")
 
         def query_when_active():

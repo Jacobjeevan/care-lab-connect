@@ -26,7 +26,7 @@ from rest_framework.response import Response
 from labconnect import inputs
 from labconnect.protocol import ProtocolError, get_profile, parse_result
 
-from . import services
+from . import activity_config, services
 from .models import (
     Assignment,
     Attempt,
@@ -326,7 +326,11 @@ def dashboard(request, facility):
     gates = Gateway.objects.filter(tenant=tenant(), facility_id=facility).order_by(
         "name", "id"
     )
-    devices = Device.objects.filter(gateway__in=gates).order_by("name", "id")
+    devices = (
+        Device.objects.filter(gateway__in=gates)
+        .select_related("gateway", "scancursor")
+        .order_by("name", "id")
+    )
     receipts = Receipt.objects.filter(device__in=devices)
     items = []
     for device in devices:
@@ -338,6 +342,20 @@ def dashboard(request, facility):
             .first()
         )
         telemetry = device.telemetry
+        activities = activity_config.bound_summary(device)
+        if device.gateway.revoked:
+            state = "revoked"
+        elif device.effective_paused:
+            state = "paused"
+        elif device.activity_revision is not None and not activities:
+            state = "needs_activity"
+        elif device.status == "draft":
+            state = "commissioning"
+        elif device.activity_revision is None:
+            state = "legacy"
+        else:
+            state = "active"
+        cursor = getattr(device, "scancursor", None)
         items.append(
             {
                 **device_data(device),
@@ -345,6 +363,13 @@ def dashboard(request, facility):
                 "source_paused": device.paused,
                 "profile_paused": device.profile_paused,
                 "telemetry": telemetry,
+                "activities": activities,
+                "activity_revision": device.activity_revision,
+                "automation": {
+                    "state": state,
+                    "mode": device.mode,
+                    "last_full_sync_at": cursor.completed_at if cursor else None,
+                },
                 "commissioning": commissioning_view(device),
                 "last_receipt": records.values_list("received_at", flat=True).first(),
                 "queue_depth": pending.count() + int(telemetry.get("queue_depth", 0)),
@@ -373,6 +398,7 @@ def dashboard(request, facility):
         receipt_items.append(rec)
     return {
         "demo": getattr(settings, "LABCONNECT_DEMO", False),
+        "activity_setup": True,
         "permissions": permissions(request.user, facility),
         "gateways": list(gates.values("id", "name", "last_seen", "revoked")),
         "devices": items,
@@ -523,6 +549,10 @@ def add_mapping(facility, request):
             raise services.Conflict(
                 "Approval changed since this site manifest was prepared."
             )
+    if device.activity_revision and activity_config.current_bindings(device).exists():
+        raise services.Conflict(
+            "This machine uses activity approvals. Review its selected activities to update mappings."
+        )
     record = Mapping.objects.create(
         device=device,
         approved_by=request.user,
@@ -580,25 +610,36 @@ def activate(device, request):
     data = validated(inputs.ActivateInput, request)
     level = data["level"]
     verified = commissioning_view(device)
-    if (
-        not verified
-        or not verified["analytes"]
-        or any(not a["mapped"] for a in verified["analytes"])
-    ):
-        raise ValidationError(
-            "Test a labelled tube and approve every result code in its preview."
-        )
-    if {"query", "push"}.intersection(device.capabilities):
-        approved = {
-            (m.source_code, m.specimen_type)
-            for m in current_approvals(device)
-            if m.direction == "order"
-        }
-        if any(
-            (a["code"], verified["specimen_type"]) not in approved
-            for a in verified["analytes"]
+    if device.activity_revision is not None:
+        bindings = list(activity_config.current_bindings(device))
+        if not bindings:
+            raise ValidationError(
+                "Select this machine’s CARE activities and approve their assays before activation."
+            )
+        if not activity_config.covered_by_test(verified, (b.assays for b in bindings)):
+            raise ValidationError(
+                "Record a test receipt that includes the selected assays, units and specimen."
+            )
+    else:
+        if (
+            not verified
+            or not verified["analytes"]
+            or any(not a["mapped"] for a in verified["analytes"])
         ):
-            raise ValidationError("Approve order codes for the tested assays.")
+            raise ValidationError(
+                "Test a labelled tube and approve every result code in its preview."
+            )
+        if {"query", "push"}.intersection(device.capabilities):
+            approved = {
+                (m.source_code, m.specimen_type)
+                for m in current_approvals(device)
+                if m.direction == "order"
+            }
+            if any(
+                (a["code"], verified["specimen_type"]) not in approved
+                for a in verified["analytes"]
+            ):
+                raise ValidationError("Approve order codes for the tested assays.")
     if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
         raise ValidationError(
             "Simulated activation requires the synthetic CARE demo environment."
@@ -706,6 +747,9 @@ def work_action(facility, request, action, pk, details):
 ACCESS = {
     "dashboard": "read",
     "definitions": "approve",
+    "activities": "approve",
+    "activity-preview": "approve",
+    "activity-approve": "approve",
     "enroll": "manage",
     "rotate": "manage",
     "revoke": "manage",
@@ -731,10 +775,35 @@ def operator(request, facility_id, action, pk=None, profile=None):
     from rest_framework.exceptions import MethodNotAllowed
 
     if request.method != (
-        "GET" if action in {"dashboard", "raw", "definitions"} else "POST"
+        "GET" if action in {"dashboard", "raw", "definitions", "activities"} else "POST"
     ):
         raise MethodNotAllowed(request.method)
     facility = operator_scope(request, facility_id, ACCESS[action])
+    if action == "activities":
+        return Response(
+            {
+                "results": activity_config.get_activities(
+                    facility, request.query_params.get("title", "")[:160]
+                )
+            }
+        )
+    if action in {"activity-preview", "activity-approve"}:
+        if action == "activity-approve":
+            activity_config.ownership_lock(tenant(), facility)
+        device = scoped_device(facility, pk)
+        if action == "activity-preview":
+            return Response(
+                activity_config.preview(
+                    device,
+                    validated(activity_config.SelectionInput, request),
+                    request.user,
+                )
+            )
+        return Response(
+            activity_config.approve(
+                device, validated(activity_config.ApprovalInput, request), request.user
+            )
+        )
     if action == "definitions":
         from .clinical import list_definitions
 
@@ -787,6 +856,7 @@ def operator(request, facility_id, action, pk=None, profile=None):
         services.audit(gate, "enrollment_created", gate.id, actor=request.user)
         return Response(new_enrollment(gate))
     if action in {"rotate", "revoke"}:
+        activity_config.ownership_lock(tenant(), facility)
         validated(inputs.Empty, request)
         gate = get_object_or_404(
             Gateway.objects.select_for_update(no_key=True),
@@ -796,6 +866,7 @@ def operator(request, facility_id, action, pk=None, profile=None):
         )
         services.audit(gate, "credential_" + action, gate.id, actor=request.user)
         if action == "rotate":
+            activity_config.rotate_allowed(gate)
             return Response(new_enrollment(gate))
         gate.revoked = True
         gate.token_digest = gate.enrollment_digest = None

@@ -38,6 +38,35 @@ def _config_ids(key):
     return [uuid_text(x.strip()) for x in raw.split(",") if x.strip()]
 
 
+def order_scope():
+    try:
+        scope = [("location", value) for value in _config_ids("CARE_LOCATION_IDS")]
+        scope.extend(
+            ("encounter", value) for value in _config_ids("CARE_ENCOUNTER_IDS")
+        )
+    except (OSError, ValueError):
+        raise CareUnavailable(
+            "Check the configured CARE order locations and encounters."
+        ) from None
+    if not scope:
+        raise CareUnavailable(
+            "Configure a CARE location or encounter to discover orders for dispatch."
+        )
+    return scope
+
+
+def order_in_scope(order):
+    # Stock ServiceRequestViewSet lists by service_request.locations or the
+    # exact encounter. Detail returns these associations as external UUIDs.
+    locations = {_identity(location) for location in order.get("locations") or []}
+    encounter = _identity(order.get("encounter"))
+    return any(
+        (key == "location" and value in locations)
+        or (key == "encounter" and encounter == value)
+        for key, value in order_scope()
+    )
+
+
 def _identity(item):
     return str(item.get("id", "")) if isinstance(item, dict) else ""
 
@@ -263,25 +292,40 @@ class Care:
             )
         )
 
-    def discovery(self):
-        scope = [("location", v) for v in _config_ids("CARE_LOCATION_IDS")]
-        scope.extend(("encounter", v) for v in _config_ids("CARE_ENCOUNTER_IDS"))
-        if not scope:
-            raise CareUnavailable(
-                "Configure a CARE location or encounter to discover orders for dispatch."
-            )
+    def discovery(self, activity_slugs=None):
+        if activity_slugs == []:
+            return set()
+        scope = order_scope()
         ids = set()
         for key, value in scope:
-            for order in self.pages(
-                self.core + "service_request/",
-                **{key: value, "status": "active", "intent": "order"},
+            for slug in (
+                [None] if activity_slugs is None else sorted(set(activity_slugs))
             ):
-                if (
-                    _identity((order.get("encounter") or {}).get("facility"))
-                    == self.facility
-                ):
-                    ids.add(uuid_text(order["id"]))
+                filters = {key: value, "status": "active", "intent": "order"}
+                if slug:
+                    filters["activity_definition"] = slug
+                for order in self.pages(self.core + "service_request/", **filters):
+                    if (
+                        _identity((order.get("encounter") or {}).get("facility"))
+                        == self.facility
+                    ):
+                        ids.add(uuid_text(order["id"]))
         return ids
+
+    def activities(self, title=""):
+        filters = {
+            "status": "active",
+            "classification": "laboratory",
+            "kind": "service_request",
+        }
+        if title:
+            filters["title"] = title
+        return list(self.pages(self.core + "activity_definition/", **filters))
+
+    def specimen_definition(self, slug):
+        return self.request(
+            "GET", self.core + "specimen_definition/" + _slug(slug) + "/", missing=True
+        )
 
     def panel_by_slug(self, slug):
         return self.request(
@@ -294,6 +338,11 @@ class Care:
             return None
         panel = self.panel_by_slug(linked["slug"])
         return panel if panel and panel["id"] == linked["id"] else None
+
+    def observation_definition(self, slug):
+        return self.request(
+            "GET", "observation_definition/" + _slug(slug) + "/", missing=True
+        )
 
     def definitions(self, title=""):
         params = {"facility": self.facility}

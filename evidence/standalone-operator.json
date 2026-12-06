@@ -4,8 +4,9 @@
   "chromium": "156.0.8078.79",
   "events": [
     "Signed in with a local Lab Connect operator and opened only the configured tenant and facility",
-    "Navigated all five Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
-    "Searched the facility definition catalog using the middleware's API",
+    "Navigated all six Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
+    "Selected a machine and real CARE activity, reviewed its specimen and three observation mappings, saved the configuration and verified it after reload",
+    "Verified the machine's approved haemoglobin mapping in the facility history",
     "Approved a synthetic short barcode and rescanned it to recover the same CARE tube",
     "Traced the outbound CBC work item to its recorded haemoglobin value of 14.00 g/dL",
     "Followed an absolute link into stock CARE, signed in as a separate clinical user, and verified the preliminary diagnostic report",

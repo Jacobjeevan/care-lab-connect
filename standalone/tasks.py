@@ -18,6 +18,7 @@ def reconcile():
         paused=False,
         status__in=["simulated", "bench_verified"],
     ).order_by("id")
+    discovery_cache: dict = {}
     for device in devices:
         if device.effective_paused:
             continue
@@ -57,7 +58,7 @@ def reconcile():
                     },
                 )
         try:
-            reconcile_page(device)
+            reconcile_page(device, discovery_cache)
             Issue.objects.filter(
                 device=device, code="work_sync_failed", open=True
             ).update(open=False, resolution="CARE synchronization recovered.")

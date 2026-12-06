@@ -1,3 +1,4 @@
+import { AutomationOverview, MachineSetup } from "./MachineSetup";
 import { TubeRoutes } from "./TubeRoutes";
 import { ProvenancePanel } from "./Provenance";
 import { ClinicalReview } from "./ClinicalReview";
@@ -182,6 +183,7 @@ const tabs = [
   "Bench overview",
   "Worklist",
   "Clinical review",
+  "Machine setup",
   "Mapping approvals",
   "Facility setup",
 ] as const;
@@ -216,6 +218,7 @@ export function LabConsole({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [report, setReport] = useState("");
+  const [commissionDevice, setCommissionDevice] = useState<string>();
   const [decision, setDecision] = useState<{
     id: string;
     type: "resolve" | "rerun";
@@ -289,7 +292,8 @@ export function LabConsole({
   }, [title]);
 
   const tab =
-    requestedTab === "Clinical review" && data && !data.permissions.review
+    (requestedTab === "Clinical review" && data && !data.permissions.review) ||
+    (requestedTab === "Machine setup" && data && !data.activity_setup)
       ? tabs[0]
       : requestedTab;
   const setTab = (section: Section) => {
@@ -349,7 +353,9 @@ export function LabConsole({
           <TabsList variant="line" aria-label="Lab Connect sections">
             {tabs
               .filter(
-                (t) => t !== "Clinical review" || data?.permissions.review,
+                (t) =>
+                  (t !== "Clinical review" || data?.permissions.review) &&
+                  (t !== "Machine setup" || data?.activity_setup),
               )
               .map((t) => (
                 <TabsTrigger key={t} value={t}>
@@ -401,6 +407,12 @@ export function LabConsole({
                   value={open.length}
                 />
               </div>
+              {data.activity_setup && (
+                <AutomationOverview
+                  data={data}
+                  onSetup={() => setTab("Machine setup")}
+                />
+              )}
               <section className="lc-section">
                 <Card className="lc-panel">
                   <CardHeader className="lc-panel-head">
@@ -688,9 +700,13 @@ export function LabConsole({
                           <TableCell data-label="Actions">
                             <div className="lc-row">
                               {data.permissions.review &&
-                                data.devices
-                                  .find((d) => d.id === a.device_id)
-                                  ?.capabilities.includes("push") &&
+                                data.devices.some(
+                                  (d) =>
+                                    d.id === a.device_id &&
+                                    d.capabilities.includes("push") &&
+                                    (!d.automation ||
+                                      d.automation.state === "legacy"),
+                                ) &&
                                 a.status === "available" && (
                                   <Button
                                     variant="outline"
@@ -750,11 +766,40 @@ export function LabConsole({
                 <ClinicalReview facility={facility} data={data} act={act} />
               </TabsContent>
             )}
+            {data.activity_setup && (
+              <TabsContent value="Machine setup" className="lc-stack">
+                <MachineSetup
+                  data={data}
+                  facility={facility}
+                  act={act}
+                  refresh={load}
+                  onFacilitySetup={(machine) => {
+                    setCommissionDevice(machine);
+                    setTab("Facility setup");
+                  }}
+                />
+              </TabsContent>
+            )}
             <TabsContent value="Mapping approvals" className="lc-stack">
-              <MappingApprovals facility={facility} data={data} act={act} />
+              <MappingApprovals
+                facility={facility}
+                data={data}
+                act={act}
+                onMachineSetup={() => setTab("Machine setup")}
+              />
             </TabsContent>
             <TabsContent value="Facility setup" className="lc-stack">
-              <FacilitySetup data={data} act={act} operatorId={operatorId} />
+              <FacilitySetup
+                data={data}
+                act={act}
+                operatorId={operatorId}
+                initialDevice={commissionDevice}
+                onChooseActivities={
+                  data.activity_setup
+                    ? () => setTab("Machine setup")
+                    : undefined
+                }
+              />
             </TabsContent>
           </fieldset>
         )}

@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-06T14:34:56.061097+00:00",
+  "started_at": "2026-12-06T15:16:53.817028+00:00",
   "checks": {
     "format": {
       "command": [
@@ -20,14 +20,18 @@
         "scripts/standalone_release.py",
         "scripts/standalone_restore_check.py",
         "scripts/standalone_verify.py",
+        "tests/test_standalone_activity.py",
         "tests/test_standalone_auth.py",
         "tests/test_standalone_clinical.py",
-        "tests/test_standalone_control.py"
+        "tests/test_standalone_configure.py",
+        "tests/test_standalone_control.py",
+        "tests/test_standalone_routing.py",
+        "tests/test_standalone_upgrade.py"
       ],
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.05
+      "seconds": 0.18
     },
     "lint": {
       "command": [
@@ -47,14 +51,18 @@
         "scripts/standalone_release.py",
         "scripts/standalone_restore_check.py",
         "scripts/standalone_verify.py",
+        "tests/test_standalone_activity.py",
         "tests/test_standalone_auth.py",
         "tests/test_standalone_clinical.py",
-        "tests/test_standalone_control.py"
+        "tests/test_standalone_configure.py",
+        "tests/test_standalone_control.py",
+        "tests/test_standalone_routing.py",
+        "tests/test_standalone_upgrade.py"
       ],
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.04
+      "seconds": 0.34
     },
     "types": {
       "command": [
@@ -79,14 +87,18 @@
         "scripts/standalone_release.py",
         "scripts/standalone_restore_check.py",
         "scripts/standalone_verify.py",
+        "tests/test_standalone_activity.py",
         "tests/test_standalone_auth.py",
         "tests/test_standalone_clinical.py",
-        "tests/test_standalone_control.py"
+        "tests/test_standalone_configure.py",
+        "tests/test_standalone_control.py",
+        "tests/test_standalone_routing.py",
+        "tests/test_standalone_upgrade.py"
       ],
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.76
+      "seconds": 0.8
     },
     "standalone-registration": {
       "command": [
@@ -98,7 +110,7 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.74
+      "seconds": 0.53
     },
     "independent-runtime": {
       "command": [
@@ -109,7 +121,7 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.32
+      "seconds": 0.25
     },
     "migration-drift": {
       "command": [
@@ -123,7 +135,7 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.56
+      "seconds": 1.11
     },
     "schema": {
       "command": [
@@ -134,7 +146,7 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.59
+      "seconds": 0.54
     },
     "django": {
       "command": [
@@ -144,14 +156,18 @@
         "test",
         "--keepdb",
         "--noinput",
+        "tests.test_standalone_activity",
         "tests.test_standalone_auth",
         "tests.test_standalone_clinical",
-        "tests.test_standalone_control"
+        "tests.test_standalone_configure",
+        "tests.test_standalone_control",
+        "tests.test_standalone_routing",
+        "tests.test_standalone_upgrade"
       ],
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 7.63
+      "seconds": 10.34
     },
     "protocol": {
       "command": [
@@ -166,7 +182,7 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.13
+      "seconds": 0.12
     },
     "go-format": {
       "command": [
@@ -188,7 +204,7 @@
       "cwd": "agent",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.19
+      "seconds": 0.61
     },
     "go-race": {
       "command": [
@@ -201,7 +217,7 @@
       "cwd": "agent",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 3.2
+      "seconds": 3.1
     },
     "console-check": {
       "command": [
@@ -212,7 +228,7 @@
       "cwd": "frontend",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 6.72
+      "seconds": 6.18
     },
     "console-unit": {
       "command": [
@@ -222,7 +238,7 @@
       "cwd": "frontend",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.26
+      "seconds": 0.27
     },
     "console-build": {
       "command": [
@@ -233,7 +249,7 @@
       "cwd": "frontend",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 3.61
+      "seconds": 3.21
     },
     "notices": {
       "command": [
@@ -246,7 +262,7 @@
       "cwd": "frontend",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.16
+      "seconds": 0.15
     },
     "server-wheel": {
       "command": [
@@ -259,8 +275,8 @@
       "cwd": ".",
       "exit_code": 0,
       "status": "pass",
-      "seconds": 0.78
+      "seconds": 1.18
     }
   },
-  "finished_at": "2026-12-06T14:35:21.822163+00:00"
+  "finished_at": "2026-12-06T15:17:22.747243+00:00"
 }

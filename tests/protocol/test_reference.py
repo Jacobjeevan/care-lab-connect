@@ -61,6 +61,26 @@ class WireTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             get_profile("../unsafe")
 
+    def test_portable_activity_selection(self):
+        manifest = json.loads(
+            (HERE.parents[1] / "profiles/sites/demo-west-activities.json").read_text()
+        )
+        self.assertEqual(validate_site(manifest)["activities"], manifest["activities"])
+        self.assertEqual(
+            validate_site({**manifest, "activities": []})["activities"], []
+        )
+        with self.assertRaises(ValidationError):
+            validate_site({**manifest, "order_mappings": []})
+        with self.assertRaises(ProtocolError):
+            validate_site(
+                {
+                    **manifest,
+                    "overrides": [
+                        {"definition_id": manifest["facility_id"], "source_code": "GLU"}
+                    ],
+                }
+            )
+
     def test_independent_oru(self):
         run = parse_result(CBC, self.cbc["result"])
         self.assertEqual(

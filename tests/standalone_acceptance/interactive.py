@@ -1,9 +1,11 @@
 """Interactive synthetic instrument cycles using the running standalone verification bench."""
 
+import select
 from decimal import Decimal
 from uuid import uuid4
 
-from simulators.reference import CBC, CHEM
+from simulators.reference import CBC, CHEM, cbc_result, receive_push
+from tests.acceptance.seed import order
 
 
 def _report(bench, tube, expected):
@@ -20,17 +22,26 @@ def _report(bench, tube, expected):
     }
 
 
-def _cbc(bench, tube, mode, label):
+def _cbc(bench, tube, mode, label, fresh):
     if mode == "push":
-        answer = bench.push(tube)
+        print("Waiting for the analyzer to receive its order from CARE…", flush=True)
+        if not select.select([bench.auto_listener], [], [], 120)[0]:
+            raise AssertionError("The gateway did not deliver the automatic CBC order")
+        answer = receive_push(bench.auto_listener)
         if answer["accession"] != tube["accession"]:
             raise AssertionError("Push was addressed to a different tube")
-        print("Analyzer accepted the pushed order.")
+        result_port = bench.auto_scan_port
+        delivery = {"automatic_native_push": True}
+        print("Analyzer accepted the automatically delivered order.")
     else:
         answer = bench.query(tube, f"Q-{label}")
         if answer["status"] != "OK":
+            if fresh:
+                raise AssertionError(f"Fresh CARE order returned {answer['status']}")
             print(f"Reference analyzer returned {answer['status']}. No sample run.")
             return {"worklist_status": answer["status"], "order_codes": []}
+        result_port = bench.scan_port
+        delivery = {"worklist_status": answer["status"]}
     work = answer["work"]
     codes = [row["order_code"] for row in work]
     if sorted(codes) != sorted(CBC):
@@ -40,19 +51,26 @@ def _cbc(bench, tube, mode, label):
         raise AssertionError("Expected one ordered synthetic CBC panel")
     work_id, version = identities.pop()
     print("Analyzer worklist:", ", ".join(codes))
-    reply = bench.result(
-        tube, f"M-{label}", f"R-{label}", work_id=work_id, work_version=version
+    reply = cbc_result(
+        bench.auto_listener.getsockname()[0],
+        result_port,
+        tube["accession"],
+        f"M-{label}",
+        f"R-{label}",
+        work_id=work_id,
+        work_version=version,
     )
     if reply["ack"] != "CA":
         raise AssertionError("Gateway declined result custody")
     return {
+        **delivery,
         "order_codes": codes,
         "result_custody": reply["ack"],
         **_report(bench, tube, CBC),
     }
 
 
-def run(bench):
+def _prompt(bench):
     print(
         "Synthetic reference bench. Enter scan, push, chemistry, label, "
         "scan LABEL or quit.",
@@ -78,7 +96,8 @@ def run(bench):
             print("Enter scan, push, chemistry, label, scan LABEL or quit.")
             continue
         label = uuid4().hex[:12]
-        if len(args) == 2:
+        fresh = len(args) == 1
+        if not fresh:
             tube = labels.get(args[1])
             if tube is None:
                 reply = bench.query({"accession": args[1]}, f"Q-{label}")
@@ -96,7 +115,9 @@ def run(bench):
                 )
                 continue
         else:
-            tube = bench.order("chem" if action == "chemistry" else "cbc", label)
+            panel = "chem" if action == "chemistry" else "cbc"
+            activity = "cbc_auto" if action == "push" else panel
+            tube = order(bench.care, bench.site, panel, label, activity_key=activity)
             labels[tube["accession"]] = tube
         print(f"Synthetic tube {tube['accession']}")
         if action == "label":
@@ -110,6 +131,24 @@ def run(bench):
             print(f"Chemistry analyzer delivered {result['frames_acked']} ASTM frames.")
             row = {"frames_acked": result["frames_acked"], **_report(bench, tube, CHEM)}
         else:
-            row = _cbc(bench, tube, action, label)
+            row = _cbc(bench, tube, action, label, fresh)
         actions.append({"action": action, **row})
-    return {"actions": actions}
+    return actions
+
+
+def run(bench):
+    operator_requests = 0
+
+    def count_operator_request(response, **kwargs):
+        nonlocal operator_requests
+        operator_requests += 1
+
+    hooks = bench.api.session.hooks["response"]
+    hooks.append(count_operator_request)
+    try:
+        actions = _prompt(bench)
+    finally:
+        hooks.remove(count_operator_request)
+    if operator_requests:
+        raise AssertionError("Routine commands contacted the Lab Connect operator API")
+    return {"actions": actions, "operator_http_requests": operator_requests}

@@ -17,7 +17,7 @@
     "dev": "vite",
     "build:standalone": "vite build",
     "build:federated": "vite build --config vite.federation.config.ts",
-    "test:standalone": "node tests/standalone.mjs",
+    "test:standalone": "node tests/machine-release.mjs && node tests/standalone.mjs",
     "test:operator:federated": "node tests/operator.mjs"
   },
   "dependencies": {

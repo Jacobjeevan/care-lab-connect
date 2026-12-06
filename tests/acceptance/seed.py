@@ -97,7 +97,7 @@ def bootstrap():
     }
 
 
-def catalogue(api, seed, seed_path):
+def catalogue(api, seed, seed_path, *, extra_panels=None):
     for code, (loinc, title, unit) in ASSAYS.items():
         if code in seed["definitions"]:
             continue
@@ -118,37 +118,49 @@ def catalogue(api, seed, seed_path):
         )
         seed["definitions"][code] = {"id": definition["id"], "slug": definition["slug"]}
         private_json(seed_path, seed)
-    for name, (_, codes) in PANELS.items():
-        if name in seed["panels"]:
+    panels = {name: (name, f"Synthetic {name.upper()} panel") for name in PANELS}
+    panels.update(extra_panels or {})
+    for key, (name, title) in panels.items():
+        kind, codes = PANELS[name]
+        specimen = seed.get("specimen_definitions", {}).get(kind)
+        if key in seed["panels"] and not specimen:
             continue
-        panel = api.post(
-            api.core + "activity_definition/",
-            {
-                "title": f"Synthetic {name.upper()} panel",
-                "slug_value": f"synthetic-{name}",
-                "status": "active",
-                "classification": "laboratory",
-                "kind": "service_request",
-                "code": {"system": LOCAL, "code": name, "display": f"Synthetic {name}"},
-                "specimen_requirements": [],
-                "observation_result_requirements": [
-                    seed["definitions"][c]["slug"] for c in codes
-                ],
-                "charge_item_definitions": [],
-                "healthcare_service": None,
-                "locations": [],
-                "category": None,
-            },
-        )
-        seed["panels"][name] = panel["slug"]
+        payload = {
+            "title": title,
+            "slug_value": "synthetic-" + key.replace("_", "-"),
+            "status": "active",
+            "classification": "laboratory",
+            "kind": "service_request",
+            "code": {"system": LOCAL, "code": name, "display": f"Synthetic {name}"},
+            "specimen_requirements": [specimen["slug"]] if specimen else [],
+            "observation_result_requirements": [
+                seed["definitions"][c]["slug"] for c in codes
+            ],
+            "charge_item_definitions": [],
+            "healthcare_service": None,
+            "locations": [seed["location"]] if specimen else [],
+            "category": None,
+        }
+        path = api.core + "activity_definition/"
+        if key in seed["panels"]:
+            path += seed["panels"][key] + "/"
+            old = api.get(path)
+            if [x["slug"] for x in old["specimen_requirements"]] == payload[
+                "specimen_requirements"
+            ] and [x["id"] for x in old["locations"]] == payload["locations"]:
+                continue
+            panel = api.request("PUT", path, payload)
+        else:
+            panel = api.post(path, payload)
+        seed["panels"][key] = panel["slug"]
         private_json(seed_path, seed)
 
 
-def order(api, seed, name, label, accession=None):
+def order(api, seed, name, label, accession=None, *, activity_key=None, locations=None):
     panel = api.post(
         api.core + "service_request/apply_activity_definition/",
         {
-            "activity_definition": seed["panels"][name],
+            "activity_definition": seed["panels"][activity_key or name],
             "encounter": seed["encounter"],
             "service_request": {
                 "status": "active",
@@ -156,24 +168,35 @@ def order(api, seed, name, label, accession=None):
                 "intent": "order",
                 "category": "laboratory",
                 "requester": seed["user"],
+                "locations": locations
+                if locations is not None
+                else ([seed["location"]] if "location" in seed else []),
                 "do_not_perform": False,
             },
         },
     )
     accession = accession or f"LC{seed['site'].upper()}{label.upper()}"
-    specimen = api.post(
-        api.core + f"service_request/{panel['id']}/create_specimen/",
-        {
-            "accession_identifier": accession,
-            "status": "available",
-            "specimen_type": {
-                "system": LOCAL,
-                "code": PANELS[name][0],
-                "display": PANELS[name][0],
+    kind = PANELS[name][0]
+    collection = {
+        "accession_identifier": accession,
+        "status": "available",
+        "specimen_type": {"system": LOCAL, "code": kind, "display": kind},
+        "collection": {"collected_date_time": datetime.now(UTC).isoformat()},
+    }
+    path = api.core + f"service_request/{panel['id']}/"
+    template = seed.get("specimen_definitions", {}).get(kind)
+    if template:
+        specimen = api.post(
+            path + "create_specimen_from_definition/",
+            {
+                "specimen_definition": template["id"],
+                "specimen": collection,
             },
-            "collection": {"collected_date_time": datetime.now(UTC).isoformat()},
-        },
-    )
+        )
+        if (specimen.get("specimen_definition") or {}).get("id") != template["id"]:
+            raise RuntimeError("Collected tube lost its CARE specimen definition")
+    else:
+        specimen = api.post(path + "create_specimen/", collection)
     return {
         "service_request": panel["id"],
         "specimen": specimen["id"],

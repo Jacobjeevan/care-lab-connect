@@ -1,3 +1,4 @@
+import { verifyMachineSetup } from "./machine-setup.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -154,6 +155,7 @@ try {
     "Bench overview",
     "Worklist",
     "Clinical review",
+    "Machine setup",
     "Mapping approvals",
     "Facility setup",
   ]) {
@@ -184,35 +186,30 @@ try {
     "true",
   );
   events.push(
-    "Navigated all five Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
+    "Navigated all six Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
   );
 
   if (seed) {
     assert.equal(seed.facility_id, session.facility_id);
-    stage = "public CARE definition catalog";
-    const definitions = page.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname.endsWith("/definitions/") &&
-        new URL(r.url()).searchParams.get("title") === "Haemoglobin",
+    stage = "machine setup and automatic operation";
+    await verifyMachineSetup(page, seed, shot);
+    events.push(
+      "Selected a machine and real CARE activity, reviewed its specimen and three observation mappings, saved the configuration and verified it after reload",
     );
-    await page
-      .getByLabel("Find CARE definition", { exact: true })
-      .fill("Haemoglobin");
-    const found = await definitions;
-    assert.equal(found.status(), 200);
-    assert.ok(
-      (await found.json()).results.some(
-        (definition) => definition.id === seed.definitions.HGB.id,
-      ),
-    );
-    const chooser = page.getByLabel("CARE observation definition", {
+    await visit("Mapping approvals");
+    stage = "approved mapping history";
+    const history = page.getByRole("region", {
+      name: "Approved mappings",
       exact: true,
     });
     await expect(
-      chooser.locator("option", { hasText: "Haemoglobin" }),
-    ).toHaveCount(1);
+      history
+        .getByRole("row")
+        .filter({ has: page.getByText("HGB", { exact: true }) })
+        .first(),
+    ).toBeVisible();
     events.push(
-      "Searched the facility definition catalog using the middleware's API",
+      "Verified the machine's approved haemoglobin mapping in the facility history",
     );
     await visit("Worklist");
     const item = seed.orders.send;

@@ -6,10 +6,10 @@ The repository is a CARE plugin, frontend remote and local instrument service. T
 
 ## CARE backend and worker
 
-Build the Python wheel with `uv build --wheel --out-dir dist`. Install the same `care_labconnect-0.2.0-py3-none-any.whl` into the pinned CARE web, Celery worker and beat environments. Set the CARE plugin registration in its deployment environment.
+Build the Python wheel with `uv build --wheel --out-dir dist`. Install the same `care_labconnect-0.3.0-py3-none-any.whl` into the pinned CARE web, Celery worker and beat environments. Set the CARE plugin registration in its deployment environment.
 
 ```sh
-export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.2.0"}]'
+export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.3.0"}]'
 ```
 
 When other CARE plugins are present, include the entry in the existing array. In the deployment's Django settings, give `LABCONNECT_TENANT` the stable deployment identifier and set `LABCONNECT_DEMO = False` for a bench deployment. Configure one beat schedule for `labconnect.reconcile` with a five-second interval. Keep one scheduler for the deployment. The worker also receives an on-commit notification when a new receipt arrives.

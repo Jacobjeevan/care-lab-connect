@@ -175,11 +175,11 @@ class Bench:
             "Stock unfiltered order discovery unexpectedly succeeded",
         )
         scoped_orders = scoped.get(
-            scoped.core + "service_request/?encounter=" + self.site["encounter"]
+            scoped.core + "service_request/?location=" + self.site["location"]
         )
         check(
             scoped_orders["count"] >= 3,
-            "Scoped service discovery missed the seeded encounter orders",
+            "Scoped service discovery missed the seeded location orders",
         )
         return {
             "stock_schema_http": schema.status_code,
@@ -190,7 +190,7 @@ class Bench:
             "care_orm_available": False,
             "unfiltered_order_list": unfiltered.status_code,
             "facility_scoped_service_account": True,
-            "scoped_encounter_orders": scoped_orders["count"],
+            "scoped_location_orders": scoped_orders["count"],
         }
 
     def initialize(self, *, interactive=False):
@@ -203,10 +203,24 @@ class Bench:
         ]
         for gate in prior:
             linked = [d for d in snapshot["devices"] if d["gateway_id"] == gate["id"]]
-            if not gate.get("revoked") and all(
-                d["name"].startswith("Standalone acceptance ") for d in linked
-            ):
+            if not all(d["name"].startswith("Standalone acceptance ") for d in linked):
+                continue
+            if not gate.get("revoked"):
                 self.post(f"gateways/{gate['id']}/revoke/", {})
+            # Retired test machines continue to own their configured activities
+            # until an operator explicitly transfers them. Preserve the history.
+            for device in linked:
+                if device.get("activities"):
+                    base = f"devices/{device['id']}/activities/"
+                    preview = self.post(base + "preview/", {"activities": []})
+                    self.post(
+                        base,
+                        {
+                            "activities": [],
+                            "preview_token": preview["preview_token"],
+                            "expected_revision": preview["expected_revision"],
+                        },
+                    )
         if not interactive and (
             prior or any(self.reports(item) for item in self.orders.values())
         ):
@@ -221,6 +235,11 @@ class Bench:
             self.resources.callback(os.close, fd)
         tty.setraw(slave)
         self.scan_port = free_port()
+        self.auto_scan_port = free_port()
+        self.auto_listener = self.resources.enter_context(
+            socket.create_server((HOST, 0))
+        )
+        self.auto_listener.settimeout(90)
         self.send_listener = self.resources.enter_context(
             socket.create_server((HOST, 0))
         )
@@ -239,6 +258,18 @@ class Bench:
                     "listen": f"{HOST}:{self.scan_port}",
                     "peer_ip": HOST,
                     "push_address": f"{HOST}:{self.send_listener.getsockname()[1]}",
+                },
+            ),
+            (
+                "cbc_auto",
+                CBC_PROFILE,
+                "push",
+                ["push", "results"],
+                {
+                    "transport": "mllp",
+                    "listen": f"{HOST}:{self.auto_scan_port}",
+                    "peer_ip": HOST,
+                    "push_address": f"{HOST}:{self.auto_listener.getsockname()[1]}",
                 },
             ),
             (
@@ -273,7 +304,8 @@ class Bench:
         self.resources.callback(close_gateway)
         self.edge.start()
         wait(
-            lambda: listener_ready(self.scan_port, self.edge),
+            lambda: listener_ready(self.scan_port, self.edge)
+            and listener_ready(self.auto_scan_port, self.edge),
             "Native MLLP listener did not start",
         )
         reused = self.api.session.post(
@@ -331,8 +363,16 @@ class Bench:
             self.serial(tube, "SETUP-CHEM", "SETUP-CHEM")["frames_acked"] > 0,
             "No serial commissioning ACK",
         )
+        check(
+            cbc_result(
+                HOST, self.auto_scan_port, tube["accession"], "SETUP-AUTO", "SETUP-AUTO"
+            )["ack"]
+            == "CA",
+            "Automatic CBC machine did not accept custody of its commissioning message",
+        )
         count = 0
-        for n, profile in (("cbc", CBC_PROFILE), ("chem", CHEM_PROFILE)):
+        self.site["setup_devices"] = {}
+        for n, panel in (("cbc", "cbc"), ("cbc_auto", "cbc"), ("chem", "chem")):
             device = self.devices[n]
             receipt = wait(
                 lambda: self.rows("receipts", device_id=device, status="commissioning"),
@@ -346,25 +386,41 @@ class Bench:
                     "connection_ok": True,
                 },
             )
-            kind, codes = PANELS[n]
-            for code in codes:
-                for direction in ["order", "result"] if n == "cbc" else ["result"]:
-                    self.post(
-                        "mappings/",
-                        {
-                            "device_id": device,
-                            "direction": direction,
-                            "source_code": code,
-                            "definition_id": self.site["definitions"][code]["id"],
-                            "unit": ASSAYS[code][2],
-                            "specimen_type": kind,
-                            "method": "",
-                            "coding_system": "urn:ohc:lab-connect:" + profile,
-                        },
-                    )
-                    count += 1
+            panel_slug = self.site["panels"][n]
+            stock = self.care.get(
+                self.care.core + "activity_definition/" + panel_slug + "/"
+            )
+            choices = {"activities": [{"id": stock["id"], "slug": panel_slug}]}
+            base = f"devices/{device}/activities/"
+            preview = self.post(base + "preview/", choices)
+            check(
+                not preview["blockers"],
+                f"Native catalogue preview had blockers: {preview['blockers']}",
+            )
+            expected_kind, codes = PANELS[panel]
+            activity = preview["activities"][0]
+            check(
+                {r["source_code"] for r in activity["observations"]} == set(codes)
+                and {r["type"] for r in activity["specimens"]} == {expected_kind},
+                "Selection did not resolve its expected linked stock definitions",
+            )
+            response = self.post(
+                base,
+                {
+                    **choices,
+                    "expected_revision": preview["expected_revision"],
+                    "preview_token": preview["preview_token"],
+                },
+            )
+            check(response["activity_revision"] == 1, "Initial approval was not saved")
+            self.site["setup_devices"][n] = {
+                "id": device,
+                "activity_id": stock["id"],
+                "activity_slug": panel_slug,
+            }
+            count += len(codes) * (1 if n == "chem" else 2)
             self.post(f"devices/{device}/activate/", {"level": "simulated"})
-        self.refresh()
+        private_json(STATE / "seed.json", self.site)
 
         def ready():
             try:
@@ -374,7 +430,8 @@ class Bench:
 
         wait(ready, "Activated configuration did not reach gateway")
         return {
-            "commissioning_receipts": 2,
+            "commissioning_receipts": 3,
+            "stock_activity_definitions_selected": 3,
             "approved_mappings": count,
             "hardware_qualification": "simulated",
         }
@@ -652,6 +709,22 @@ def main():
             data["status"] = "pass"
             private_json(path, data)
             return
+        from tests.standalone_acceptance.configured_workflow import (
+            verify_configured_workflow,
+        )
+
+        step(
+            "configured_once_stock_clinical_workflow",
+            lambda: verify_configured_workflow(bench),
+        )
+        if path == OUTPUT:
+            private_json(
+                ROOT / "evidence" / "configure-once-workflow.json",
+                {
+                    "measured_at": datetime.now(UTC).isoformat(),
+                    **data["checks"]["configured_once_stock_clinical_workflow"],
+                },
+            )
         step("barcode_and_partial_results", bench.query_and_result)
         step("explicit_push_and_report", bench.push_and_result)
         from tests.standalone_acceptance.native_delivery import verify_lost_ack

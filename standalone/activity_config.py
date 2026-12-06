@@ -1,0 +1,569 @@
+"""Bind a qualified instrument to versioned facility CARE catalog requirements."""
+
+import hashlib
+import json
+from functools import lru_cache
+from importlib import resources
+
+from django.db import connection
+from django.utils import timezone
+from django.utils.crypto import salted_hmac
+from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
+
+from labconnect.inputs import Input
+from labconnect.protocol import get_profile
+
+from .models import ActivityBinding, Mapping
+from .services import Conflict, audit
+
+
+class ActivityRef(Input):
+    id = serializers.UUIDField()
+    slug = serializers.CharField(max_length=255)
+
+
+class AssayChoice(Input):
+    definition_id = serializers.UUIDField()
+    source_code = serializers.CharField(max_length=80)
+
+
+class SelectionInput(Input):
+    activities = ActivityRef(many=True, allow_empty=True, max_length=50)
+    overrides = AssayChoice(many=True, required=False, max_length=300)
+
+    def validate(self, data):
+        for key, identity_key in [("activities", "id"), ("overrides", "definition_id")]:
+            rows = data.get(key, [])
+            if len(rows) != len({row[identity_key] for row in rows}):
+                raise ValidationError(f"Each entry in {key} must be unique.")
+        return data
+
+
+class ApprovalInput(SelectionInput):
+    expected_revision = serializers.IntegerField(min_value=0)
+    preview_token = serializers.RegexField(r"^[a-f0-9]{64}$")
+
+
+def _json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _hash(value):
+    return hashlib.sha256(_json(value).encode()).hexdigest()
+
+
+def _coding(value):
+    value = value or {}
+    return [value.get("system", ""), value.get("code", ""), value.get("version", "")]
+
+
+def observation_signature(d):
+    return [
+        d.get("id"),
+        d.get("version"),
+        d.get("status"),
+        _coding(d.get("code")),
+        d.get("permitted_data_type"),
+        _coding(d.get("permitted_unit")),
+        _coding(d.get("method")),
+        (d.get("facility") or {}).get("id"),
+    ]
+
+
+def panel_fingerprint(panel):
+    observations = [
+        observation_signature(d)
+        for d in panel.get("observation_result_requirements") or []
+    ]
+    specimens = [
+        [
+            d.get("id"),
+            d.get("version"),
+            d.get("status"),
+            _coding(d.get("type_collected")),
+            d.get("type_tested"),
+        ]
+        for d in panel.get("specimen_requirements") or []
+    ]
+    return _hash(
+        [
+            panel.get("id"),
+            panel.get("slug"),
+            panel.get("version"),
+            panel.get("status"),
+            panel.get("classification"),
+            panel.get("kind"),
+            sorted(observations, key=_json),
+            sorted(specimens, key=_json),
+        ]
+    )
+
+
+def current_bindings(device):
+    return device.activity_bindings.filter(retired_at__isnull=True).order_by("slug")
+
+
+def ownership_lock(tenant, facility):
+    key = hashlib.sha256(f"activity-owner/{tenant}/{facility}".encode()).digest()[:8]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s)",
+            [int.from_bytes(key, "big", signed=True)],
+        )
+
+
+def owners(gateway, activity_ids):
+    return ActivityBinding.objects.filter(
+        device__gateway__tenant=gateway.tenant,
+        device__gateway__facility_id=gateway.facility_id,
+        device__gateway__revoked=False,
+        activity_id__in=activity_ids,
+        retired_at__isnull=True,
+    ).select_related("device__gateway")
+
+
+def rotate_allowed(gateway):
+    if not gateway.revoked:
+        return
+    held = ActivityBinding.objects.filter(
+        device__gateway=gateway, retired_at__isnull=True
+    ).values_list("activity_id", flat=True)
+    conflict = owners(gateway, held).first()
+    if conflict:
+        raise Conflict(
+            f"{conflict.title} is now assigned to {conflict.device.name} on {conflict.device.gateway.name}. Clear the retired machine’s selection before re-enrolling this gateway."
+        )
+
+
+def activity_slugs(device):
+    return (
+        None
+        if device.activity_revision is None
+        else list(current_bindings(device).values_list("slug", flat=True))
+    )
+
+
+def _binding(device, panel):
+    if not panel or not panel.get("id") or not device.activity_revision:
+        return None
+    return (
+        current_bindings(device)
+        .filter(activity_id=panel["id"], slug=panel.get("slug"))
+        .first()
+    )
+
+
+def activity_evidence(device, panel):
+    if device.activity_revision is None:
+        if (
+            panel
+            and panel.get("id")
+            and owners(device.gateway, [panel["id"]]).exclude(device=device).exists()
+        ):
+            return None
+        return "legacy"
+    binding = _binding(device, panel)
+    return (
+        str(binding.pk)
+        if binding and binding.fingerprint == panel_fingerprint(panel)
+        else None
+    )
+
+
+def activity_allows(device, panel):
+    return activity_evidence(device, panel) is not None
+
+
+def activity_mapping_ids(device, panel, definition_id):
+    if device.activity_revision is None:
+        return None
+    binding = _binding(device, panel)
+    if binding and binding.fingerprint == panel_fingerprint(panel):
+        return binding.assays.get(str(definition_id), {}).get("mapping_ids", [])
+    return []
+
+
+def _summary(row):
+    return {key: row[key] for key in ("id", "slug", "title", "version")}
+
+
+def bound_summary(device):
+    return [
+        {"id": str(b.activity_id), "slug": b.slug, "title": b.title}
+        for b in current_bindings(device)
+    ]
+
+
+@lru_cache
+def clinical_codes():
+    return json.loads(
+        resources.files("profiles")
+        .joinpath("reference-clinical-codings.json")
+        .read_text()
+    )
+
+
+def get_activities(facility, title):
+    from .clinical import scoped
+
+    needle = title.strip().casefold()
+    return [
+        _summary(row)
+        for row in scoped(facility).activities(title)
+        if needle in row["title"].casefold()
+    ]
+
+
+def _load_panel(care, ref):
+    panel = care.panel_by_slug(ref["slug"])
+    if (
+        not panel
+        or panel.get("id") != str(ref["id"])
+        or panel.get("slug") != ref["slug"]
+        or panel.get("status") != "active"
+        or panel.get("classification") != "laboratory"
+        or panel.get("kind") != "service_request"
+    ):
+        raise ValidationError(
+            "Select an active laboratory activity from this CARE facility."
+        )
+    specimens = []
+    for item in panel.get("specimen_requirements") or []:
+        detail = care.specimen_definition(item["slug"])
+        if (
+            not detail
+            or detail.get("id") != item["id"]
+            or detail.get("status") != "active"
+            or _coding(detail.get("type_collected"))
+            != _coding(item.get("type_collected"))
+        ):
+            raise ValidationError(
+                "A required CARE specimen definition is unavailable or changed. Refresh the catalogue."
+            )
+        specimens.append(
+            {
+                **_summary(detail),
+                "type": _coding(detail.get("type_collected"))[1],
+                "system": _coding(detail.get("type_collected"))[0],
+            }
+        )
+    return panel, specimens
+
+
+def _observation(device, definition, specimens, inventory, effective, override):
+    did = str(definition["id"])
+    source_system, code, _ = _coding(definition.get("code"))
+    unit_system, unit, _ = _coding(definition.get("permitted_unit"))
+    method = _coding(definition.get("method"))[1]
+    row = {
+        "id": did,
+        "title": definition["title"],
+        "system": source_system,
+        "code": code,
+        "unit": unit,
+        "method": method,
+        "source_code": "",
+        "status": "select",
+        "choices": [],
+    }
+    if (
+        (definition.get("facility") or {}).get("id") != str(device.gateway.facility_id)
+        or definition.get("status") != "active"
+        or definition.get("permitted_data_type") != "quantity"
+        or unit_system != "http://unitsofmeasure.org"
+    ):
+        row.update(
+            status="conflict",
+            reason="An active facility quantity definition with a UCUM unit is required.",
+        )
+        return row
+    types = {s["type"] for s in specimens}
+    choices = [
+        a["code"]
+        for a in inventory
+        if a["unit"] == unit and (not types or types == {a["specimen"]})
+    ]
+    row["choices"] = choices
+    prior = {
+        m.source_code
+        for m in effective.values()
+        if str(m.definition_id) == did
+        and m.method == method
+        and m.source_code in choices
+    }
+    codings = clinical_codes().get(device.profile, {})
+    matched = [
+        key
+        for key in choices
+        if codings.get(key) == {"system": source_system, "code": code}
+    ]
+    chosen = override or (next(iter(prior)) if len(prior) == 1 else "")
+    status = "approved" if chosen in prior else "matched"
+    if not chosen and not prior and not method and len(matched) == 1:
+        chosen = matched[0]
+    if (
+        not override
+        and chosen
+        and any(
+            m.source_code == chosen
+            and m.method == method
+            and str(m.definition_id) != did
+            for m in effective.values()
+        )
+    ):
+        row["reason"] = (
+            "This machine assay currently points to another CARE observation. Confirm a source explicitly."
+        )
+        return row
+    if chosen and chosen in choices:
+        row.update(source_code=chosen, status=status)
+    elif not choices or override:
+        row.update(
+            status="conflict",
+            reason="Check this machine's supported specimen, unit and assay.",
+        )
+    else:
+        row["reason"] = "Choose the machine assay for this CARE observation."
+    return row
+
+
+def _plan(device, data, user):
+    from .clinical import scoped
+    from .views import current_approvals
+
+    care = None
+    inventory = [
+        {k: a[k] for k in ("code", "unit", "specimen")}
+        for a in get_profile(device.profile)["assays"]
+    ]
+    effective = {
+        (m.direction, m.source_code, m.specimen_type, m.method): m
+        for m in current_approvals(device)
+    }
+    overrides = {
+        str(x["definition_id"]): x["source_code"] for x in data.get("overrides", [])
+    }
+    panels, fingerprints, observed_ids = [], {}, set()
+    targets: dict[str, str] = {}
+    blockers = [
+        f"{owner.title} is assigned to {owner.device.name} on {owner.device.gateway.name}. Remove it from that machine’s selected activities before assigning it here."
+        for owner in owners(device.gateway, [r["id"] for r in data["activities"]])
+        .exclude(device=device)
+        .order_by("slug", "device__name")
+    ]
+    if device.gateway.revoked and data["activities"]:
+        blockers.append(
+            "This gateway is revoked. Clear its selections or re-enroll the gateway before assigning activities."
+        )
+    remote_definitions = {}
+    for ref in sorted(data["activities"], key=lambda r: str(r["id"])):
+        if care is None:
+            care = scoped(device.gateway.facility_id)
+        panel, specimens = _load_panel(care, ref)
+        pid = panel["id"]
+        fingerprints[pid] = panel_fingerprint(panel)
+        observations = []
+        for definition in panel.get("observation_result_requirements") or []:
+            slug = definition["slug"]
+            if slug not in remote_definitions:
+                remote_definitions[slug] = care.observation_definition(slug)
+            detail = remote_definitions[slug]
+            if not detail or observation_signature(detail) != observation_signature(
+                definition
+            ):
+                raise Conflict(
+                    "A required CARE observation changed or is unavailable. Refresh the activity."
+                )
+            did = str(definition["id"])
+            row = _observation(
+                device, definition, specimens, inventory, effective, overrides.get(did)
+            )
+            observed_ids.add(did)
+            observations.append(row)
+            if row["status"] in {"select", "conflict"}:
+                blockers.append(row["title"] + " — " + row["reason"])
+            else:
+                key = row["source_code"]
+                if key in targets and targets[key] != did:
+                    blockers.append(
+                        f"{key} is assigned to more than one observation in the selected activities."
+                    )
+                targets[key] = did
+        if len({r["id"] for r in observations}) != len(observations):
+            blockers.append(
+                panel["title"] + " contains a repeated observation requirement."
+            )
+        if not observations:
+            blockers.append(panel["title"] + " has no observation requirements.")
+        panels.append(
+            {**_summary(panel), "specimens": specimens, "observations": observations}
+        )
+    if overrides.keys() - observed_ids:
+        raise ValidationError(
+            "Every override must reference an observation in the selection."
+        )
+    revision = device.activity_revision or 0
+    evidence = [
+        str(user.pk),
+        device.gateway.tenant,
+        device.gateway.facility_id,
+        device.pk,
+        device.profile,
+        device.mode,
+        device.capabilities,
+        revision,
+        panels,
+        fingerprints,
+        blockers,
+        sorted(str(m.pk) for m in effective.values()),
+        inventory,
+    ]
+    preview = {
+        "activities": panels,
+        "blockers": blockers,
+        "expected_revision": revision,
+        "assays": inventory,
+        "preview_token": salted_hmac(
+            "activity-approval-v1", _json(evidence), algorithm="sha256"
+        ).hexdigest(),
+    }
+    return preview, effective, fingerprints
+
+
+def preview(device, data, user):
+    return _plan(device, data, user)[0]
+
+
+def _mapping_ids(device, user, row, assay, effective):
+    ids = []
+    directions = (
+        ["result", "order"]
+        if {"push", "query"}.intersection(device.capabilities)
+        else ["result"]
+    )
+    for direction in directions:
+        key = (direction, assay["code"], assay["specimen"], row["method"])
+        prior = effective.get(key)
+        if (
+            not prior
+            or str(prior.definition_id) != row["id"]
+            or prior.unit != assay["unit"]
+        ):
+            record = Mapping.objects.create(
+                device=device,
+                direction=direction,
+                source_code=assay["code"],
+                definition_id=row["id"],
+                specimen_type=assay["specimen"],
+                method=row["method"],
+                unit=assay["unit"],
+                coding_system="urn:ohc:lab-connect:" + device.profile,
+                version=prior.version + 1 if prior else 1,
+                approved_by=user,
+            )
+            effective[key] = record
+            audit(
+                device.gateway,
+                "mapping_approved",
+                record.pk,
+                device=device,
+                actor=user,
+                version=record.version,
+            )
+            prior = record
+        ids.append(str(prior.pk))
+    return ids
+
+
+def covered_by_test(commissioning, groups):
+    tested = {
+        (a["code"], a["unit"], commissioning.get("specimen_type"))
+        for a in commissioning.get("analytes", [])
+    }
+    required = {
+        (v["source_code"], v["unit"], v["specimen"])
+        for group in groups
+        for v in group.values()
+    }
+    return bool(required) and required <= tested
+
+
+def approve(device, data, user):
+    confirmation = _hash([user.pk, data])
+    if device.activity_last_request == confirmation:
+        return {
+            "activity_revision": device.activity_revision,
+            "activities": bound_summary(device),
+        }
+    if data["expected_revision"] != (device.activity_revision or 0):
+        raise Conflict("Activity selection changed. Review a fresh preview.")
+    result, effective, fingerprints = _plan(device, data, user)
+    if result["preview_token"] != data["preview_token"]:
+        raise Conflict(
+            "The catalogue or machine approvals changed. Review a fresh preview."
+        )
+    if result["blockers"]:
+        raise ValidationError({"activities": result["blockers"]})
+    revision = (device.activity_revision or 0) + 1
+    previous = {str(b.activity_id): b for b in current_bindings(device)}
+    changed = False
+    inventory = {a["code"]: a for a in result["assays"]}
+    for panel in result["activities"]:
+        pid = panel["id"]
+        assays = {}
+        for row in panel["observations"]:
+            assay = inventory[row["source_code"]]
+            assays[row["id"]] = {
+                "source_code": assay["code"],
+                "unit": assay["unit"],
+                "method": row["method"],
+                "specimen": assay["specimen"],
+                "mapping_ids": _mapping_ids(device, user, row, assay, effective),
+            }
+        old = previous.pop(pid, None)
+        if old and old.fingerprint == fingerprints[pid] and old.assays == assays:
+            continue
+        changed = True
+        if old:
+            old.retired_at = timezone.now()
+            old.save(update_fields=["retired_at"])
+        ActivityBinding.objects.create(
+            device=device,
+            activity_id=pid,
+            slug=panel["slug"],
+            title=panel["title"],
+            fingerprint=fingerprints[pid],
+            assays=assays,
+            revision=revision,
+            approved_by=user,
+        )
+    if not changed and not previous and device.activity_revision:
+        return {
+            "activity_revision": device.activity_revision,
+            "activities": bound_summary(device),
+        }
+    ActivityBinding.objects.filter(pk__in=[b.pk for b in previous.values()]).update(
+        retired_at=timezone.now()
+    )
+    if (
+        result["activities"]
+        and device.status != "draft"
+        and not covered_by_test(
+            device.commissioning, (b.assays for b in current_bindings(device))
+        )
+    ):
+        device.status = "draft"
+    device.activity_revision = revision
+    device.activity_last_request = confirmation
+    device.save(update_fields=["activity_revision", "activity_last_request", "status"])
+    audit(
+        device.gateway,
+        "activities_approved",
+        device.pk,
+        device=device,
+        actor=user,
+        revision=revision,
+        activities=[p["id"] for p in result["activities"]],
+    )
+    return {"activity_revision": revision, "activities": bound_summary(device)}

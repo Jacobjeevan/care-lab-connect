@@ -25,6 +25,84 @@
         ],
         "type": "object"
       },
+      "ApprovalInput": {
+        "additionalProperties": false,
+        "properties": {
+          "activities": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "slug": {
+                  "maxLength": 255,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "contract_version": {
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "expected_revision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "definition_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "source_code": {
+                  "maxLength": 80,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "definition_id",
+                "source_code"
+              ],
+              "type": "object"
+            },
+            "maxItems": 300,
+            "type": "array"
+          },
+          "preview_token": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "activities",
+          "expected_revision",
+          "preview_token"
+        ],
+        "type": "object"
+      },
       "Association": {
         "properties": {
           "alias": {
@@ -633,6 +711,74 @@
         ],
         "type": "object"
       },
+      "SelectionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "activities": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "slug": {
+                  "maxLength": 255,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "contract_version": {
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "definition_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "source_code": {
+                  "maxLength": 80,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "definition_id",
+                "source_code"
+              ],
+              "type": "object"
+            },
+            "maxItems": 300,
+            "type": "array"
+          }
+        },
+        "required": [
+          "activities"
+        ],
+        "type": "object"
+      },
       "Session": {
         "properties": {
           "authenticated": {
@@ -724,7 +870,7 @@
   "info": {
     "description": "A facility-isolated service with local operator sessions and gateway credentials. A receipt acknowledges durable custody in Lab Connect's private database. Clinical posting uses a separate outbound stock CARE JWT session.",
     "title": "Lab Connect standalone HTTP API",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "openapi": "3.0.3",
   "paths": {
@@ -2272,6 +2418,147 @@
         "tags": [
           "Gateway"
         ]
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/activities/": {
+      "get": {
+        "operationId": "lc-activities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "title",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "results": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000031",
+                      "slug": "synthetic-cbc",
+                      "title": "Complete blood count",
+                      "version": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "properties": {
+                    "results": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "nullable": true,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current configuration or review."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "summary": "List eligible stock CARE laboratory activity definitions for this installation.",
+        "tags": [
+          "Facility operations"
+        ],
+        "x-operator-role": "approve"
       }
     },
     "/api/labconnect/v1/facilities/{facility_id}/assignments/{pk}/rerun/": {
@@ -4508,6 +4795,7 @@
             "content": {
               "application/json": {
                 "example": {
+                  "activity_setup": true,
                   "assignments": [],
                   "clinical_links": [],
                   "demo": true,
@@ -4525,6 +4813,9 @@
                 },
                 "schema": {
                   "properties": {
+                    "activity_setup": {
+                      "type": "boolean"
+                    },
                     "assignments": {
                       "items": {},
                       "type": "array"
@@ -4537,7 +4828,73 @@
                       "type": "boolean"
                     },
                     "devices": {
-                      "items": {},
+                      "items": {
+                        "properties": {
+                          "activities": {
+                            "items": {
+                              "properties": {
+                                "id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "slug": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "slug",
+                                "title"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "activity_revision": {
+                            "minimum": 0,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "automation": {
+                            "properties": {
+                              "last_full_sync_at": {
+                                "format": "date-time",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "mode": {
+                                "enum": [
+                                  "push",
+                                  "query",
+                                  "results"
+                                ],
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "active",
+                                  "commissioning",
+                                  "legacy",
+                                  "needs_activity",
+                                  "paused",
+                                  "revoked"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "mode",
+                              "last_full_sync_at"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "type": "array"
                     },
                     "exceptions": {
@@ -5293,6 +5650,533 @@
           }
         ],
         "summary": "Activate the tested capabilities subject to evidence level and assay approvals.",
+        "tags": [
+          "Facility operations"
+        ],
+        "x-operator-role": "approve"
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/devices/{pk}/activities/": {
+      "post": {
+        "operationId": "lc-activity-approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pk",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "activities": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000031",
+                    "slug": "synthetic-cbc"
+                  }
+                ],
+                "expected_revision": 0,
+                "overrides": [],
+                "preview_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "activities": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000031",
+                      "slug": "synthetic-cbc",
+                      "title": "Complete blood count"
+                    }
+                  ],
+                  "activity_revision": 1
+                },
+                "schema": {
+                  "properties": {
+                    "activities": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "activity_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activity_revision",
+                    "activities"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current configuration or review."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "activities": [
+                    "Remove the activity from its current machine first."
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request or unresolved blockers. A reviewed selection with an activity already owned by another machine cannot be approved."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "The device revision, catalogue, activity ownership or machine approvals changed. Review a fresh preview."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The device revision, catalogue, activity ownership or machine approvals changed. Review a fresh preview."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "CsrfCookie": [],
+            "CsrfHeader": [],
+            "OperatorSession": []
+          }
+        ],
+        "summary": "Approve the reviewed selection against its preview token and device revision.",
+        "tags": [
+          "Facility operations"
+        ],
+        "x-operator-role": "approve"
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/devices/{pk}/activities/preview/": {
+      "post": {
+        "operationId": "lc-activity-preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pk",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "activities": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000031",
+                    "slug": "synthetic-cbc"
+                  }
+                ],
+                "overrides": []
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SelectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "activities": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000031",
+                      "observations": [
+                        {
+                          "choices": [
+                            "WBC",
+                            "PLT"
+                          ],
+                          "code": "6690-2",
+                          "id": "00000000-0000-4000-8000-000000000033",
+                          "method": "",
+                          "source_code": "WBC",
+                          "status": "matched",
+                          "system": "http://loinc.org",
+                          "title": "Leukocyte count",
+                          "unit": "10*3/uL"
+                        }
+                      ],
+                      "slug": "synthetic-cbc",
+                      "specimens": [
+                        {
+                          "id": "00000000-0000-4000-8000-000000000032",
+                          "slug": "synthetic-edta",
+                          "system": "urn:ohc:synthetic:specimen",
+                          "title": "EDTA whole blood",
+                          "type": "EDTA",
+                          "version": 0.1
+                        }
+                      ],
+                      "title": "Complete blood count",
+                      "version": 1
+                    }
+                  ],
+                  "assays": [
+                    {
+                      "code": "WBC",
+                      "specimen": "EDTA",
+                      "unit": "10*3/uL"
+                    }
+                  ],
+                  "blockers": [],
+                  "expected_revision": 0,
+                  "preview_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                "schema": {
+                  "properties": {
+                    "activities": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "observations": {
+                            "items": {
+                              "properties": {
+                                "choices": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "code": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "method": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "source_code": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "matched",
+                                    "approved",
+                                    "select",
+                                    "conflict"
+                                  ],
+                                  "type": "string"
+                                },
+                                "system": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title",
+                                "code",
+                                "system",
+                                "unit",
+                                "method",
+                                "source_code",
+                                "status",
+                                "choices"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "specimens": {
+                            "items": {
+                              "properties": {
+                                "id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "slug": {
+                                  "type": "string"
+                                },
+                                "system": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "nullable": true,
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "slug",
+                                "title",
+                                "version",
+                                "type",
+                                "system"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "nullable": true,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title",
+                          "version",
+                          "specimens",
+                          "observations"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "assays": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "specimen": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "unit",
+                          "specimen"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "blockers": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "expected_revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "preview_token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "activities",
+                    "assays",
+                    "blockers",
+                    "expected_revision",
+                    "preview_token"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Review the selection and its blockers. An activity owned by another machine in this facility, including a paused machine, is a blocker."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "A required CARE observation changed or is unavailable. Refresh the activity."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A required CARE observation changed or is unavailable. Refresh the activity."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "CsrfCookie": [],
+            "CsrfHeader": [],
+            "OperatorSession": []
+          }
+        ],
+        "summary": "Preview this device's complete proposed activity selection and its specimen and assay mappings.",
         "tags": [
           "Facility operations"
         ],
@@ -6338,24 +7222,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "detail": "Conflicting evidence or outdated assignment."
+                  "detail": "Another machine now owns an activity selected on this revoked gateway. Clear the conflicting selection before re-enrollment."
                 },
                 "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object"
-                    },
-                    {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             },
-            "description": "Conflicting evidence or outdated assignment."
+            "description": "Another machine now owns an activity selected on this revoked gateway. Clear the conflicting selection before re-enrollment."
           }
         },
         "security": [

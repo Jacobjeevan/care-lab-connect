@@ -132,9 +132,18 @@ export function MappingApprovals({
   facility,
   data,
   act,
-}: SetupProps & { facility: string }) {
-  const [deviceId, setDeviceId] = useState(data.devices[0]?.id ?? "");
-  const device = data.devices.find((d) => d.id === deviceId);
+  onMachineSetup,
+}: SetupProps & { facility: string; onMachineSetup: () => void }) {
+  const manualDevices = data.activity_setup
+    ? data.devices.filter(
+        (d) => d.activity_revision == null && d.automation?.state !== "revoked",
+      )
+    : data.devices;
+  const manualAllowed =
+    data.permissions.approve &&
+    (!data.activity_setup || manualDevices.length > 0);
+  const [deviceId, setDeviceId] = useState(manualDevices[0]?.id ?? "");
+  const device = manualDevices.find((d) => d.id === deviceId);
   const profile = profiles.find((p) => p.id === device?.profile);
   const [search, setSearch] = useState("");
   const [definitions, setDefinitions] = useState<Definition[]>([]);
@@ -177,7 +186,19 @@ export function MappingApprovals({
 
   return (
     <div className="min-w-0 space-y-5">
-      {data.permissions.approve && (
+      {data.activity_setup && data.permissions.approve && (
+        <Alert>
+          <AlertTitle>Activity-based mappings</AlertTitle>
+          <AlertDescription>
+            Review specimen and observation requirements together in Machine
+            setup.{" "}
+            <Button size="sm" variant="outline" onClick={onMachineSetup}>
+              Open machine setup
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {manualAllowed && (
         <SetupSection title="Approve an assay mapping">
           <form
             className="space-y-5"
@@ -212,7 +233,7 @@ export function MappingApprovals({
                 <NativeSelectOption value="">
                   Choose instrument
                 </NativeSelectOption>
-                {data.devices.map((d) => (
+                {manualDevices.map((d) => (
                   <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
                   </NativeSelectOption>
@@ -817,8 +838,15 @@ function Activation({
   );
 }
 
-function Commissioning({ data, act, operatorId }: SetupProps) {
-  const [deviceId, setDeviceId] = useState(data.devices[0]?.id ?? "");
+function Commissioning({
+  data,
+  act,
+  operatorId,
+  initialDevice,
+}: SetupProps & { initialDevice?: string }) {
+  const [deviceId, setDeviceId] = useState(
+    initialDevice ?? data.devices[0]?.id ?? "",
+  );
   const device = data.devices.find((d) => d.id === deviceId);
   const verifiedId = useId();
   return (
@@ -827,6 +855,7 @@ function Commissioning({ data, act, operatorId }: SetupProps) {
         <div className="w-full max-w-md">
           <SelectField
             title="Test instrument"
+            autoFocus={!!initialDevice}
             value={deviceId}
             onChange={(e) => setDeviceId(e.target.value)}
           >
@@ -997,12 +1026,42 @@ function ProfileHolds({ data, act }: SetupProps) {
   );
 }
 
-export function FacilitySetup({ data, act, operatorId }: SetupProps) {
+export function FacilitySetup({
+  data,
+  act,
+  operatorId,
+  onChooseActivities,
+  initialDevice,
+}: SetupProps & { onChooseActivities?: () => void; initialDevice?: string }) {
   return (
     <div className="min-w-0 space-y-5">
       <Gateways data={data} act={act} />
       {data.permissions.manage && <BindInstrument data={data} act={act} />}
-      <Commissioning data={data} act={act} operatorId={operatorId} />
+      {onChooseActivities &&
+        data.permissions.approve &&
+        data.devices.length > 0 && (
+          <section aria-label="Assign CARE activities">
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2>Assign CARE activities</h2>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Button variant="outline" onClick={onChooseActivities}>
+                  Configure a machine
+                </Button>
+              </CardContent>
+            </Card>
+          </section>
+        )}
+      <Commissioning
+        key={initialDevice}
+        data={data}
+        act={act}
+        operatorId={operatorId}
+        initialDevice={initialDevice}
+      />
       {data.permissions.manage && <ProfileHolds data={data} act={act} />}
     </div>
   );

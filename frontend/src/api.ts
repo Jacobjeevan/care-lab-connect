@@ -12,7 +12,29 @@ export interface AnalytePreview {
   mapped: boolean;
 }
 
+export interface CareActivity {
+  id: string;
+  slug: string;
+  title: string;
+  version?: string | number | null;
+}
+
+export interface AutomaticOperation {
+  state:
+    | "needs_activity"
+    | "commissioning"
+    | "paused"
+    | "revoked"
+    | "active"
+    | "legacy";
+  mode: "query" | "push" | "results";
+  last_full_sync_at: string | null;
+}
+
 export interface Device {
+  activities?: CareActivity[];
+  activity_revision?: number | null;
+  automation?: AutomaticOperation;
   id: string;
   name: string;
   profile: string;
@@ -81,6 +103,7 @@ export interface ExceptionRow {
   assignment_id?: string;
 }
 export interface Dashboard {
+  activity_setup?: boolean;
   permissions: {
     read: boolean;
     manage: boolean;

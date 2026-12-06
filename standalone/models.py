@@ -48,6 +48,9 @@ class ProfileHold(Record):
 
 
 class Device(Record):
+    # NULL is reserved for installations upgraded from the mapping-only workflow.
+    activity_revision = models.PositiveIntegerField(null=True, default=0)
+    activity_last_request = models.CharField(max_length=64, blank=True, default="")
     gateway = models.ForeignKey(Gateway, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
     profile = models.CharField(max_length=64)
@@ -83,6 +86,29 @@ class Device(Record):
         constraints = [
             models.UniqueConstraint(
                 fields=["gateway", "name"], name="ls_device_binding_name"
+            )
+        ]
+
+
+class ActivityBinding(Record):
+    device = models.ForeignKey(
+        Device, on_delete=models.PROTECT, related_name="activity_bindings"
+    )
+    activity_id = models.UUIDField()
+    slug = models.CharField(max_length=255)
+    title = models.TextField()
+    fingerprint = models.CharField(max_length=64)
+    assays = models.JSONField()
+    revision = models.PositiveIntegerField()
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    retired_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device", "activity_id"],
+                condition=Q(retired_at__isnull=True),
+                name="ls_current_activity",
             )
         ]
 

@@ -11,11 +11,14 @@ from django.utils import timezone
 
 from labconnect.protocol import ProtocolError, get_profile, parse_result
 
-from .care_api import CareUnavailable, CareWriteRejected
+from .activity_config import activity_evidence
+from .care_api import CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
+    approvals,
     identity,
     observation_matches,
     scoped,
+    specimen_matches,
     sync_device,
     tube_for,
     valid_order,
@@ -414,12 +417,23 @@ def _prepare(row, parsed, allow_new):
     return care, order, definition, _value(row, definition)
 
 
-def _current_work(row):
+def _current_work(row, panel, tube, order):
     work = Assignment.objects.select_related("device__gateway").get(
         pk=row.assignment_id
     )
+    approval = activity_evidence(work.device, panel) if panel else None
+    valid_selection = approval is not None and any(
+        a["definition_id"] == str(row.mapping.definition_id)
+        and a.get("activity_approval", "legacy") == approval
+        for a in work.assays
+    )
     if (
-        work.revision != row.revision
+        not valid_selection
+        or (
+            approval != "legacy"
+            and (not order_in_scope(order) or not specimen_matches(panel, tube))
+        )
+        or work.revision != row.revision
         or work.status not in {"available", "sent", "acknowledged", "completed"}
         or not eligible_now(work)
         or work.device.gateway.revoked
@@ -428,6 +442,52 @@ def _current_work(row):
         raise NeedsReview(
             "The gateway, instrument or assignment changed before clinical entry."
         )
+    if approval != "legacy":
+        targets = [
+            d
+            for d in panel.get("observation_result_requirements") or []
+            if d["id"] == str(row.mapping.definition_id)
+        ]
+        mapped = (
+            approvals(work.device, panel, targets[0], tube)
+            if len(targets) == 1
+            else None
+        )
+        if not mapped or str(row.mapping_id) not in {
+            m["id"] for m in mapped["result_mappings"]
+        }:
+            raise NeedsReview(
+                "The approved result mapping changed before clinical entry."
+            )
+
+
+def _fresh_target(care, order, definition, row):
+    fresh = tube_for(row.run.device.gateway.facility_id, row.run.accession)
+    if not fresh:
+        raise NeedsReview(
+            "The specimen changed before posting. Review the accession in CARE."
+        )
+    owner, tube = fresh
+    current_order = owner if owner["id"] == order["id"] else care.order(order["id"])
+    if (
+        not current_order
+        or not valid_order(current_order, owner, tube)
+        or current_order.get("modified_date") != order.get("modified_date")
+        or tube["id"] != str(row.assignment.specimen_id)
+    ):
+        raise NeedsReview("The CARE order or specimen changed before posting.")
+    available_panel = care.panel(current_order)
+    _current_work(row, available_panel, tube, current_order)
+    eligible_definitions = (available_panel or {}).get(
+        "observation_result_requirements"
+    ) or []
+    if (available_panel or {}).get(
+        "status"
+    ) != "active" or definition not in eligible_definitions:
+        raise NeedsReview(
+            "The ordered observation definition changed before clinical entry."
+        )
+    return current_order
 
 
 def _apply(row, parsed, allow_new=False):
@@ -442,32 +502,18 @@ def _apply(row, parsed, allow_new=False):
     care, order, definition, value = prepared
     with serial("order/" + order["id"]):
         # A remote writer could have acted since preparation; repeat the native report checks.
-        fresh = tube_for(row.run.device.gateway.facility_id, row.run.accession)
-        if not fresh:
-            raise NeedsReview(
-                "The specimen changed before posting. Review the accession in CARE."
-            )
-        owner, tube = fresh
-        current_order = owner if owner["id"] == order["id"] else care.order(order["id"])
-        if (
-            not current_order
-            or not valid_order(current_order, owner, tube)
-            or current_order.get("modified_date") != order.get("modified_date")
-            or tube["id"] != str(row.assignment.specimen_id)
-        ):
-            raise NeedsReview("The CARE order or specimen changed before posting.")
-        _current_work(row)
-        available_panel = care.panel(current_order)
-        eligible_definitions = (available_panel or {}).get(
-            "observation_result_requirements"
-        ) or []
-        if (available_panel or {}).get(
-            "status"
-        ) != "active" or definition not in eligible_definitions:
-            raise NeedsReview(
-                "The ordered observation definition changed before clinical entry."
-            )
+        current_order = _fresh_target(care, order, definition, row)
         report = _report(care, current_order, row)
+        # Report acquisition may itself have created a remote resource and
+        # required readback. Re-read the stock authorization target and the
+        # selected report immediately before persisting the observation intent.
+        current_order = _fresh_target(care, order, definition, row)
+        report = care.report(identity(current_order)[2], report["id"])
+        if (
+            not _report_identity(report, current_order)
+            or report["status"] != "preliminary"
+        ):
+            raise NeedsReview("The CARE report changed before clinical entry.")
         current = [
             o
             for o in report.get("observations", [])
@@ -482,7 +528,6 @@ def _apply(row, parsed, allow_new=False):
             f"Lab Connect source {row.pk}. Instrument flag {row.source['flags'] or 'unreported'}. "
             f"Source interval {row.source['reference_range'] or 'unreported'}. Source status {row.source['status']}."
         )
-        _current_work(row)
         row.report_id, row.patient_id = report["id"], identity(order)[2]
         effective = row.source["instrument_time"] or row.receipt.captured_at.isoformat()
         row.expected = {

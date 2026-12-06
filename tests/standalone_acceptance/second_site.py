@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import psycopg
+from jsonschema import Draft4Validator, FormatChecker
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
@@ -205,6 +206,12 @@ def qualify_site(original_facility, original_order, original_definition, stages)
                 timeout=15,
             )
             check(rejected.status_code == 400, "Foreign CARE definition was accepted.")
+            check(
+                snapshot["devices"][0]["activity_revision"] == 1
+                and [a["slug"] for a in snapshot["devices"][0]["activities"]]
+                == [site["panels"]["cbc"]],
+                "Device lacked its single approved CARE activity.",
+            )
             item = site["orders"]["scan"]
             check(
                 cbc_result(
@@ -258,6 +265,31 @@ def qualify_site(original_facility, original_order, original_definition, stages)
                 ]
             )
 
+        contract = json.loads(
+            (ROOT / "contracts/standalone-openapi-v1.json").read_text()
+        )
+
+        def verify_contract(route, method, response):
+            path = "/api/labconnect/v1/facilities/{facility_id}/" + route
+            definition = contract["paths"][path][method]["responses"]["200"]["content"][
+                "application/json"
+            ]["schema"]
+
+            # Translate the OpenAPI 3.0 nullable keyword for a Draft 4 validator.
+            def nullable(node):
+                if isinstance(node, list):
+                    return [nullable(n) for n in node]
+                if not isinstance(node, dict):
+                    return node
+                converted = {k: nullable(v) for k, v in node.items() if k != "nullable"}
+                if node.get("nullable"):
+                    converted["type"] = [node["type"], "null"]
+                return converted
+
+            Draft4Validator(
+                nullable(definition), format_checker=FormatChecker()
+            ).validate(response)
+
         qualify(
             STATE,
             stages,
@@ -273,6 +305,7 @@ def qualify_site(original_facility, original_order, original_definition, stages)
             ],
             backend_url=origin,
             verify_result=result,
+            verify_contract=verify_contract,
         )
 
 

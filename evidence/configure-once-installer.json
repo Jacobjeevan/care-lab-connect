@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "facility_and_location_from_stock_care": true,
+  "facility_role_grants_checked": true,
+  "selected_location_worklist_and_definition_catalogs_read": true,
+  "compose_consumed_credentials_and_scope": true,
+  "output_mode": "0600",
+  "existing_configuration_preserved": true,
+  "credential_absent_from_output": true
+}
