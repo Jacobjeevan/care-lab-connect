@@ -1,8 +1,11 @@
 """Exercise gateway transactions without changing the workstation's installed service."""
 
 import hashlib
+import os
 import platform
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -167,6 +170,59 @@ class GatewayUpdates(unittest.TestCase):
             self.apply()
         self.assertFalse((self.state / gw.PENDING).exists())
         self.assertEqual(self.controls, [])
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc")
+class GatewayProcessIdentity(unittest.TestCase):
+    def test_waits_for_exec_in_same_pid(self):
+        installed = Path(shutil.which("sleep") or "/bin/sleep").resolve()
+        script = "import os,sys; sys.stdin.buffer.read(1); os.execl(sys.argv[1], 'sleep', '30')"
+        child = subprocess.Popen(
+            [sys.executable, "-c", script, installed], stdin=subprocess.PIPE
+        )
+        try:
+            verify = gw._verify_process
+            observations: list[bool] = []
+
+            def observe(pid, path):
+                try:
+                    verify(pid, path)
+                except gw.UnexpectedExecutable:
+                    if not observations:
+                        assert child.stdin is not None
+                        child.stdin.write(b"x")
+                        child.stdin.flush()
+                    observations.append(False)
+                    raise
+                observations.append(True)
+
+            with (
+                patch.object(
+                    gw, "_status", return_value=gw.Status("running", True, child.pid)
+                ),
+                patch.object(gw, "_verify_process", side_effect=observe),
+                patch.object(gw, "SETTLE_SECONDS", 0.02),
+            ):
+                gw._healthy(installed)
+            self.assertFalse(observations[0])
+            self.assertEqual(observations[-2:], [True, True])
+        finally:
+            assert child.stdin is not None
+            child.stdin.close()
+            child.terminate()
+            child.wait(timeout=5)
+
+    def test_persistent_wrong_executable_never_becomes_healthy(self):
+        installed = Path(shutil.which("sleep") or "/bin/sleep").resolve()
+        with (
+            patch.object(
+                gw, "_status", return_value=gw.Status("running", True, os.getpid())
+            ),
+            patch.object(gw, "START_TIMEOUT", 0.2),
+            patch.object(gw, "SETTLE_SECONDS", 0),
+            self.assertRaises(gw.UnexpectedExecutable),
+        ):
+            gw._healthy(installed)
 
 
 class GatewayVersion(unittest.TestCase):

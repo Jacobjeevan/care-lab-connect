@@ -167,30 +167,47 @@ def _stop(require_clean: bool = False) -> None:
         )
 
 
+class UnexpectedExecutable(RuntimeError):
+    pass
+
+
 def _verify_process(pid: int, installed: Path) -> None:
     if sys.platform == "win32":
         executable = Path(_powershell(f"(Get-Process -Id {int(pid)}).Path").strip())
     else:
         executable = Path("/proc") / str(pid) / "exe"
     if not executable.samefile(installed):
-        raise RuntimeError("The running gateway service uses a different executable.")
+        raise UnexpectedExecutable(
+            f"Gateway service PID {pid} is running {executable.resolve()} "
+            f"instead of {installed}."
+        )
 
 
 def _healthy(installed: Path) -> None:
     deadline = time.monotonic() + START_TIMEOUT
     first = None
     pid = None
+    startup_image_error: UnexpectedExecutable | None = None
     while time.monotonic() < deadline:
         status = _status()
         if status.state == "running" and status.pid > 0:
             if pid is not None and status.pid != pid:
                 raise RuntimeError("Gateway restarted during health verification.")
-            if first is None:
-                _verify_process(status.pid, installed)
-                first, pid = time.monotonic(), status.pid
-            if time.monotonic() - first >= SETTLE_SECONDS:
-                return
-        elif first is not None or status.state in {
+            pid = status.pid
+            try:
+                _verify_process(pid, installed)
+            except UnexpectedExecutable as error:
+                # Type=simple exposes MainPID before systemd finishes setting
+                # up the service namespace and executing the gateway image.
+                if first is not None:
+                    raise
+                startup_image_error = error
+            else:
+                if first is None:
+                    first = time.monotonic()
+                if time.monotonic() - first >= SETTLE_SECONDS:
+                    return
+        elif pid is not None or status.state in {
             "failed",
             "stopped",
             "dead",
@@ -198,6 +215,8 @@ def _healthy(installed: Path) -> None:
         }:
             raise RuntimeError("Gateway exited during health verification.")
         time.sleep(0.5)
+    if first is None and startup_image_error is not None:
+        raise startup_image_error
     raise RuntimeError("Gateway did not reach a stable running state.")
 
 
