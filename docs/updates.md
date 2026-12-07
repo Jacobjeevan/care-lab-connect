@@ -8,6 +8,15 @@ Use the release’s `deploy/updates/` directory from a trusted source checkout o
 
 For a private repository, create a fine-grained GitHub token restricted to **ohcnetwork/care-lab-connect** with **Contents: Read-only**. Save only the token in a local administrator-private file, mode `0600` on Linux or a Windows ACL restricted to the installing administrator, local Administrators and SYSTEM. The installer copies it into the updater’s private configuration directory. Omit the token option for a public feed. To renew a token, run the same enable command with its replacement file. [GitHub fine-grained tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
 
+On Windows, run the following in elevated PowerShell to give local Administrators ownership of the token file and restrict access to SYSTEM and local Administrators before passing it to the setup command. Substitute your token file path.
+
+```powershell
+$tokenPath = 'C:\LabConnect-private\github-read.token'
+$acl = Get-Acl -LiteralPath $tokenPath
+$acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+Set-Acl -LiteralPath $tokenPath -AclObject $acl
+```
+
 ### Django server on Linux amd64
 
 Use the existing Docker Compose project with one running `web`, `worker` and `db`. Supply its production Compose file, private environment file and the project name it already uses. Keep both paths under the control of root or a local Docker administrator, with the environment file mode `0600`. Use the original Compose file path and project name. The updater supports a single Compose file. The host needs systemd, Docker Compose and Python 3.11 or later at `/usr/bin/python3`.

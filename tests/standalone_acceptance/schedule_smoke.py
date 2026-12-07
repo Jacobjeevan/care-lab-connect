@@ -60,13 +60,18 @@ def windows(token):
             )
         powershell = ["pwsh", "-NoProfile", "-Command"]
         installer = ["pwsh", "-NoProfile", "-File", TOOLS / "enable-windows.ps1"]
-        run(
-            "icacls",
-            token,
-            "/inheritance:r",
-            "/grant:r",
-            "*S-1-5-18:F",
-            "*S-1-5-32-544:F",
+        literal = str(token).replace("'", "''")
+        acl = run(
+            *powershell,
+            f"$p='{literal}'; $acl=Get-Acl -LiteralPath $p; "
+            "$acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'); "
+            "Set-Acl -LiteralPath $p -AclObject $acl; "
+            "(Get-Acl -LiteralPath $p).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) "
+            "| ForEach-Object { $_.IdentityReference.Value }",
+        )
+        expected_sids = {"S-1-5-18", "S-1-5-32-544"}
+        assert set(acl.splitlines()) == expected_sids, (
+            f"Unexpected fixture ACL SIDs: {acl}"
         )
         try:
             run(*installer, "-PythonExe", dest / "python.exe", "-TokenFile", token)
@@ -83,7 +88,9 @@ def windows(token):
                     *powershell,
                     f"(Get-Acl -LiteralPath '{literal}').GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object {{ $_.IdentityReference.Value }}",
                 )
-                assert set(rules.splitlines()) == {"S-1-5-18", "S-1-5-32-544"}
+                assert set(rules.splitlines()) == expected_sids, (
+                    f"Unexpected installed ACL SIDs: {rules}"
+                )
             run(*installer, "-Disable")
             run(*installer, "-PythonExe", dest / "python.exe")
             assert run(*powershell, f"({task}).State") in {"Ready", "Running"}
