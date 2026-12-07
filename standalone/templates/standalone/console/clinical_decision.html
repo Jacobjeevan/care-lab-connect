@@ -1,0 +1,33 @@
+{% load console_display %}
+<section class="panel stack" aria-labelledby="case-heading" id="case-preview">
+  <div class="panel-head"><h2 id="case-heading">Decision for {{ case.code }}</h2><a href="{{ section_url }}">Close</a></div>
+  <p class="alert">{{ case.reason }}</p>
+  {% if case.native_order or case.native_report %}
+    <div class="row">{% if case.native_order %}<a href="{{ case.native_order }}" referrerpolicy="no-referrer">Open CARE order</a>{% endif %}{% if case.native_report %}<a href="{{ case.native_report }}" referrerpolicy="no-referrer">View CARE report</a>{% endif %}</div>
+  {% endif %}
+  <dl>
+    <dt>Original CARE result</dt><dd>{% if case.original_value %}{{ case.original_value.value }} {{ case.original_value.unit.code }}{% else %}None recorded{% endif %}</dd>
+    <dt>Proposed instrument result</dt><dd>{{ case.proposed_value }} {{ case.source.unit }}</dd>
+    <dt>Source status</dt><dd>{{ case.source_status }}</dd>
+    <dt>Reference interval and flag</dt><dd>{{ case.source.reference_range|default:"—" }} · {{ case.source.flags|default:"—" }}</dd>
+    <dt>Instrument time</dt><dd>{{ case.source.instrument_time|display_time }}</dd>
+    <dt>Source profile</dt><dd>{{ case.profile }}</dd>
+    {% if case.assignment_id %}<dt>Assignment</dt><dd>{{ case.assignment_id }} · v{{ case.version }}</dd>{% endif %}
+    {% if case.mapping_id %}<dt>Mapping</dt><dd>{{ case.mapping_id }}</dd>{% endif %}
+  </dl>
+  {% if case.disposition == "review" %}
+    <form class="stack" method="post" action="{{ section_url }}#case-preview">{% csrf_token %}
+      <input type="hidden" name="action" value="case-decision"><input type="hidden" name="analyte_id" value="{{ case.id }}"><input type="hidden" name="preview" value="{{ case.preview }}">
+      <label class="field">Review decision
+        <select name="decision" required>
+          <option value="">Choose decision</option>
+          {% if case.can_reprocess %}<option value="reprocess">Reprocess using the previewed mapping</option>{% endif %}
+          <option value="document_amendment">Document the laboratory amendment</option>
+          <option value="dismiss">Dismiss from clinical posting</option>
+        </select>
+      </label>
+      <label class="field">Review note <textarea name="note" required minlength="5" maxlength="1000" rows="3"></textarea></label>
+      <div class="row"><button type="submit" class="btn">Record decision</button><a class="btn btn-secondary" href="{{ section_url }}">Cancel</a></div>
+    </form>
+  {% else %}<p>Decision recorded{% if case.reviewed_by %} by {{ case.reviewed_by }}{% endif %}{% if case.reviewed_at %} on {{ case.reviewed_at|display_time }}{% endif %}. {{ case.review_note }}</p>{% endif %}
+</section>

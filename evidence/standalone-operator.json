@@ -1,15 +1,20 @@
 {
-  "status": "pass",
-  "mode": "standalone",
   "chromium": "156.0.8078.79",
   "events": [
-    "Signed in with a local Lab Connect operator and opened only the configured tenant and facility",
-    "Navigated all six Care UI sections on mobile, restored a deep link, and operated tabs by keyboard",
-    "Selected a machine and real CARE activity, reviewed its specimen and three observation mappings, saved the configuration and verified it after reload",
-    "Verified the machine's approved haemoglobin mapping in the facility history",
-    "Approved a synthetic short barcode and rescanned it to recover the same CARE tube",
-    "Traced the outbound CBC work item to its recorded haemoglobin value of 14.00 g/dL",
-    "Followed an absolute link into stock CARE, signed in as a separate clinical user, and verified the preliminary diagnostic report",
-    "Confirmed all middleware writes carried CSRF protection, no CARE bearer was sent to Lab Connect, and logout closed the protected deep link"
-  ]
+    "Signed into the local Django console with JavaScript disabled and reached the facility bench overview",
+    "Navigated six sections on a narrow screen and restored a server-rendered page from browser history",
+    "Verified real CARE specimen and observation requirements, a conflicting assay mapping, and a saved machine activity after reload",
+    "Issued a gateway credential through an HTML form, authenticated a real native Go process over TLS and revoked it",
+    "Approved a short barcode and resolved it back to the original collected CARE tube",
+    "Matched the machine\u2019s work item and 14 g/dL haemoglobin reading to its stock CARE order and report",
+    "Followed the stock CARE link without Lab Connect credentials and reviewed the preliminary result with a clinical account",
+    "Verified CSRF on HTML submissions, zero browser API or script requests to Lab Connect and protected pages after sign-out"
+  ],
+  "operator_api_requests": 0,
+  "operator_form_posts": 15,
+  "operator_javascript": false,
+  "operator_script_requests": 0,
+  "stack": "Django templates and HTML forms",
+  "status": "pass",
+  "stock_care_dashboard_session_shared": false
 }

@@ -1,6 +1,6 @@
 # Synthetic reference laboratory
 
-Run `make demo` from the repository root to start an independent Lab Connect console and a stock CARE site with synthetic data. Run `make verify` to include software tests. These commands build the pinned CARE source as the synthetic clinical system. To connect the service to an existing site, use the [standalone deployment guide](standalone.md).
+Run `make demo` from the repository root to start an independent Lab Connect console and a stock CARE site with synthetic data. Run `make verify` to include software tests. Django serves the Lab Connect console from its Python package. These commands also build the pinned, unmodified CARE website for the separate synthetic clinical system. To connect the service to an existing site, use the [standalone deployment guide](standalone.md).
 
 ## Follow a tube
 
@@ -27,4 +27,4 @@ After commissioning, these commands run without a Lab Connect operator session r
 
 `make stop` stops the services and preserves local data. `make teardown` removes this checkout’s synthetic volumes and generated credentials. The demo uses different PostgreSQL instances and accounts for the two applications. The gateway uses verified TLS over loopback. Its chemistry driver exchanges real frames with an OS pseudoterminal.
 
-[Configure-once walkthrough](../evidence/configure-once-walkthrough.mp4) · [Worklist and exception walkthrough](../evidence/standalone-walkthrough.mp4) · [Live acceptance events](../evidence/standalone-acceptance.json) · [Verification](verification.md)
+[Django console walkthrough (35 seconds)](../evidence/django-console-walkthrough.mp4) · [Live acceptance events](../evidence/standalone-acceptance.json) · [Verification](verification.md)

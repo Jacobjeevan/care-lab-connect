@@ -1,0 +1,15 @@
+{% extends "standalone/console/base.html" %}
+{% block content %}
+<section class="login-card panel">
+  <h1>Operator sign in</h1>
+  <p class="muted">Use the Lab Connect account issued by your laboratory.</p>
+  {% if error %}<p class="alert danger" role="alert">{{ error }}</p>{% endif %}
+  <form class="stack" method="post" action="/login">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="field"><label for="username">Username</label><input id="username" name="username" value="{{ username_value }}" autocomplete="username" autocapitalize="none" required autofocus></div>
+    <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
+    <button type="submit" class="btn">Sign in</button>
+  </form>
+</section>
+{% endblock %}

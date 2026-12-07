@@ -1,0 +1,63 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+  {% if issue %}{% include "standalone/console/clinical_issue.html" %}{% endif %}
+  {% if repeat_work %}
+    <section class="panel stack" aria-labelledby="rerun-heading" id="rerun">
+      <h2 id="rerun-heading">Authorize a separate rerun</h2>
+      <p>Record why {{ repeat_work.instrument }} should repeat the assays on <strong>{{ repeat_work.accession }}</strong>. The original run and its delivery history stay on the worklist.</p>
+      <form method="post" action="{{ section_url }}" class="stack">{% csrf_token %}
+        <input type="hidden" name="action" value="rerun">
+        <input type="hidden" name="assignment_id" value="{{ repeat_work.id }}">
+        <label class="field">Reason for rerun <textarea name="reason" minlength="3" required maxlength="500" rows="3"></textarea></label>
+        <div class="row"><button class="btn" type="submit">Authorize rerun</button><a class="btn btn-secondary" href="{{ section_url }}">Cancel</a></div>
+      </form>
+    </section>
+  {% endif %}
+  {% if show_provenance %}{% include "standalone/console/clinical_provenance.html" %}{% endif %}
+  <section class="panel stack" aria-labelledby="assigned-work-heading">
+    <div class="panel-head"><h2 id="assigned-work-heading">Assigned work</h2><span class="badge">{{ work_rows|length }}</span></div>
+    <form class="row" method="post" action="{{ section_url }}">{% csrf_token %}
+      <input type="hidden" name="action" value="filter-work">
+      <label class="field">Find accession <input type="search" name="search" maxlength="255" value="{{ search }}" autocomplete="off"></label>
+      <label class="field">Filter instrument
+        <select name="instrument">
+          <option value="">All instruments</option>
+          {% for d in dashboard.devices %}<option value="{{ d.id }}"{% if d.id|stringformat:"s" == instrument %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-secondary" type="submit">Apply filters</button>
+      {% if search or instrument %}<a href="{{ section_url }}">Clear filters</a>{% endif %}
+    </form>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Assigned work table">
+      <table><thead><tr><th scope="col">Accession</th><th scope="col">Instrument and assays</th><th scope="col">Revision</th><th scope="col">Delivery evidence</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          {% for row in work_rows %}
+            <tr>
+              <td><strong>{{ row.accession }}</strong>
+                {% for url in row.order_urls %}<div><a href="{{ url }}" referrerpolicy="no-referrer">Open CARE order{% if row.order_urls|length > 1 %} {{ forloop.counter }}{% endif %}</a></div>{% endfor %}
+                {% for report in row.reports %}
+                  {% if report.url %}<div><a href="{{ report.url }}" referrerpolicy="no-referrer">View CARE report</a></div>{% endif %}
+                  <form method="post" action="{{ section_url }}#provenance">{% csrf_token %}<input type="hidden" name="action" value="provenance"><input type="hidden" name="report" value="{{ report.id }}"><button type="submit" class="btn btn-secondary">Result provenance</button></form>
+                {% endfor %}
+              </td>
+              <td><strong>{{ row.instrument }}</strong><div class="muted">{{ row.assay_codes|join:", "|default:"—" }}</div></td>
+              <td>v{{ row.revision }}</td>
+              <td><span class="badge {{ row.status|status_tone }}">{{ row.status_label }}</span></td>
+              <td>
+                {% if row.can_send %}<form method="post" action="{{ section_url }}">{% csrf_token %}<input type="hidden" name="action" value="send"><input type="hidden" name="assignment_id" value="{{ row.id }}"><button class="btn btn-secondary" type="submit">Send to instrument</button></form>{% endif %}
+                {% if row.can_rerun %}<form method="post" action="{{ section_url }}#rerun">{% csrf_token %}<input type="hidden" name="action" value="prepare-rerun"><input type="hidden" name="assignment_id" value="{{ row.id }}"><button class="btn btn-secondary" type="submit">Request rerun</button></form>{% endif %}
+                {% if not row.can_send and not row.can_rerun %}<span class="muted">—</span>{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="muted">No matching assignments.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% if permissions.approve %}{% include "standalone/console/clinical_tube.html" %}{% endif %}
+</div>
+{% endblock %}

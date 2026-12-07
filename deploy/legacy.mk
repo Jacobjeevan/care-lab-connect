@@ -12,7 +12,8 @@ setup:
 	source deploy/env.sh
 	bash scripts/setup.sh
 	bash scripts/go-toolchain.sh
-	bash frontend/setup-host.sh
+	bash deploy/legacy-ui.sh
+	bash "$$LABCONNECT_LEGACY_UI/setup-host.sh"
 
 start:
 	source deploy/env.sh
@@ -44,7 +45,7 @@ acceptance: start build-agent
 	source deploy/env.sh
 	python -m tests.acceptance.run
 	python scripts/service.py start ui
-	npm --prefix frontend run test:operator:federated -- --record
+	npm --prefix "$$LABCONNECT_LEGACY_UI" run test:operator:federated -- --record
 	python -m tests.acceptance.site_config
 	python scripts/check_logs.py
 	python scripts/restore_check.py

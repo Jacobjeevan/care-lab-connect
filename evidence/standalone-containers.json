@@ -1,8 +1,10 @@
 {
   "status": "pass",
   "command": "python3 scripts/standalone_container.py",
-  "image": "care-labconnect-server:0.3.0",
-  "docker_image_id": "sha256:ffa57884cf26089910f9e01ad56e9fe6665ba506622d5ea18d675a157068c5fe",
+  "image": "care-labconnect-server:0.4.0",
+  "installed_version": "0.4.0",
+  "node_on_runtime_path": false,
+  "docker_image_id": "sha256:1e9373cd67bbfc39b9f6bea985e54e0fb03aca749dbecb48ed02241610f41e41",
   "server_lock_sha256": "c41b2d9e5386e9dcb49aaedbde12c03c0c50cc2fb275dce90f85d4554ea255cd",
   "nonroot_uid": 10001,
   "read_only_root": true,
@@ -10,5 +12,12 @@
   "secure_host_session_and_csrf": true,
   "local_role_login_over_proxy_boundary": true,
   "session_survived_web_and_worker_restart": true,
-  "compiled_console_asset": true
+  "django_login_form_and_dashboard": true,
+  "packaged_stylesheets": 2,
+  "served_asset_sha256": {
+    "THIRD_PARTY_NOTICES.txt": "4773c138fe48f88fdfc238a93b08d1dfcee8d68b633bb0efda868a3f5b83fd76",
+    "care-logo.svg": "da1d47c4961ee53d0172ccfa979d2ab8451324d4810f66b9f9a6bebd3a258f2f",
+    "care-tokens.css": "5695fbe1e82fee93d67deee9ee7fce4dfe8f15d8542672667d8986eaed86aee6",
+    "console.css": "41a1dadfb0e7a27707d8d258e129df34718b56284429a248c05fa991bb439daa"
+  }
 }

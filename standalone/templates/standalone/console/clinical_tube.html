@@ -1,0 +1,49 @@
+<section class="panel stack" aria-labelledby="tube-heading" id="tube-lookup">
+  <h2 id="tube-heading">Tube lookup and routing</h2>
+  <form class="row" method="post" action="{{ section_url }}#tube-lookup">{% csrf_token %}
+    <input type="hidden" name="action" value="find-tube">
+    <label class="field">Accession or short barcode <input type="text" name="accession" required maxlength="255" autocomplete="off" spellcheck="false"></label>
+    <button type="submit" class="btn btn-secondary">Find tube</button>
+  </form>
+  {% if tube %}
+    <p role="status">Scanned accession <strong>{{ tube.accession }}</strong></p>
+    <div class="stack">
+      <form class="row" method="post" action="{{ section_url }}#tube-lookup">{% csrf_token %}
+        <input type="hidden" name="action" value="aliases">
+        {% include "standalone/console/clinical_tube_identity.html" %}
+        <label class="field">Short barcode <input name="alias" type="text" maxlength="64" required pattern="[A-Za-z0-9._\-]{1,64}" autocomplete="off" spellcheck="false"></label>
+        <button type="submit" class="btn btn-secondary">Approve short barcode</button>
+      </form>
+      <form class="row" method="post" action="{{ section_url }}#tube-lookup">{% csrf_token %}
+        <input type="hidden" name="action" value="tube-links">
+        {% include "standalone/console/clinical_tube_identity.html" %}
+        <label class="field">Order in this encounter
+          <select name="service_request_id" required><option value="">Choose order</option>{% for order in tube_orders %}<option value="{{ order.id }}">{{ order.title }} · {{ order.id|slice:"-8:" }}</option>{% endfor %}</select>
+        </label>
+        <button type="submit" class="btn btn-secondary">Associate another order</button>
+      </form>
+      <div class="stack">
+        <h3>Route an ordered assay</h3>
+        <form method="post" class="row" action="{{ section_url }}#tube-lookup">{% csrf_token %}
+          <input type="hidden" name="action" value="load-assays">
+          {% include "standalone/console/clinical_tube_identity.html" %}
+          <label class="field">Choose order for routing
+            <select name="service_request_id" required>{% for order in tube_orders %}<option value="{{ order.id }}"{% if order.id|stringformat:"s" == selected_order %} selected{% endif %}>{{ order.title }} · {{ order.id|slice:"-8:" }}</option>{% endfor %}</select>
+          </label>
+          <button type="submit" class="btn btn-secondary">Load ordered assays</button>
+        </form>
+        {% if tube_assays and routing_devices %}
+          <form method="post" class="row" action="{{ section_url }}#tube-lookup">{% csrf_token %}
+            <input type="hidden" name="action" value="routes">
+            {% include "standalone/console/clinical_tube_identity.html" %}
+            <input type="hidden" name="service_request_id" value="{{ selected_order }}">
+            <label class="field">Ordered assay <select name="definition_id" required><option value="">Choose assay</option>{% for assay in tube_assays %}<option value="{{ assay.id }}">{{ assay.title }}</option>{% endfor %}</select></label>
+            <label class="field">Destination instrument <select name="device_id" required><option value="">Choose instrument</option>{% for d in routing_devices %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></label>
+            <button type="submit" class="btn">Save assay route</button>
+          </form>
+        {% elif not tube_assays %}<p class="muted">This order has no routable observation definitions.</p>
+        {% else %}<p class="muted">No active destination instruments are available.</p>{% endif %}
+      </div>
+    </div>
+  {% endif %}
+</section>

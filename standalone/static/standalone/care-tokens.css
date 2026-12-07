@@ -1,0 +1,29 @@
+/* Care UI light palette and semantic tokens from ohcnetwork/careui, src/index.css,
+   f06d245b42dd5c58839dfeb0f2def2e7e40715a0. Its Tailwind color aliases
+   from Tailwind CSS 4.3.3 are resolved here so the Django console can serve standard CSS directly. */
+:root {
+  color-scheme: light;
+  --background: #fff;
+  --soft-background: oklch(98.5% 0 none);
+  --muted-background: oklch(97% 0 none);
+  --foreground: oklch(14.5% 0 none);
+  --muted-foreground: oklch(37.1% 0 none);
+  --soft-foreground: oklch(43.9% 0 none);
+  --card: #fff;
+  --primary: oklch(43.2% 0.095 166.913);
+  --primary-foreground: oklch(97.9% 0.021 166.113);
+  --primary-hover: oklch(37.8% 0.077 168.94);
+  --soft-border: oklch(97% 0 none);
+  --border: oklch(92.2% 0 none);
+  --input: oklch(87% 0 none);
+  --ring: oklch(59.6% 0.145 163.225);
+  --success-bg: oklch(96.2% 0.044 156.743);
+  --success-fg: oklch(39.3% 0.095 152.535);
+  --warning-bg: oklch(95.4% 0.038 75.164);
+  --warning-fg: oklch(40.8% 0.123 38.172);
+  --danger-bg: oklch(93.6% 0.032 17.717);
+  --danger-fg: oklch(39.6% 0.141 25.723);
+  --info-bg: oklch(93% 0.034 272.788);
+  --info-fg: oklch(35.9% 0.144 278.697);
+  --radius: .625rem;
+}

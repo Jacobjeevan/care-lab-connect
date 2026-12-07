@@ -43,7 +43,7 @@ commands = {
         "--schedule",
         str(state / "beat.db"),
     ],
-    "ui": ["bash", str(root / "frontend/serve-host.sh")],
+    "ui": ["bash", str(state / "archived-ui/frontend/serve-host.sh")],
 }
 
 

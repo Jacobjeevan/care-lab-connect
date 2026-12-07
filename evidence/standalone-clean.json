@@ -1,6 +1,6 @@
 {
   "status": "pass",
-  "started_at": "2026-12-06T15:12:01.605260+00:00",
+  "started_at": "2026-12-07T03:35:42.125107+00:00",
   "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
   "care_revision": "cdc603dd0fef1d3e8977fcad92c8e888fe20c1f0",
   "care_fe_revision": "ce84840af1d125808d0f202285c530648d00da0b",
@@ -10,63 +10,59 @@
         "make",
         "teardown"
       ],
-      "started_at": "2026-12-06T15:12:01.941176+00:00",
+      "started_at": "2026-12-07T03:35:42.435895+00:00",
       "exit_code": 0,
-      "elapsed_seconds": 6.066
+      "elapsed_seconds": 5.863
     },
     {
       "command": [
         "make",
         "verify"
       ],
-      "started_at": "2026-12-06T15:12:08.048934+00:00",
+      "started_at": "2026-12-07T03:35:48.358710+00:00",
       "exit_code": 0,
-      "elapsed_seconds": 546.948
+      "elapsed_seconds": 441.051
     }
   ],
-  "release": "0.3.0",
-  "prior_attempts": [
-    {
-      "started_at": "2026-12-06T15:04:49.737180+00:00",
-      "command": "make teardown && make verify",
-      "failure": "An observer dashboard GET lost its persistent HTTP connection. No application process exited. The observer now retries one read-only GET after connection loss."
-    }
-  ],
+  "release": "0.4.0",
+  "ui": "server-rendered Django templates; operator Chromium JavaScript disabled",
+  "operator_browser_dependency": "test-only Python Playwright 1.56.0 with system Chromium",
   "cluster_fingerprints_before": {
-    "stockdb": "f1fa8e786396b4fda3e3",
-    "appdb": "939d7dcaf9d41655821c"
+    "stockdb": "30f7f30b313b89757d13",
+    "appdb": "48e7b61cfb1ec7acac3d"
   },
   "prior_project_volume_count": 2,
   "project_volumes_after_teardown": 0,
   "app_venv_absent_before_verify": true,
   "stock_venv_absent_before_verify": true,
   "cluster_fingerprints_after": {
-    "stockdb": "30f7f30b313b89757d13",
-    "appdb": "48e7b61cfb1ec7acac3d"
+    "stockdb": "1603b133d735241e61e4",
+    "appdb": "e8632427eea8b299b69d"
   },
-  "verification_checks": 17,
+  "verification_checks": 14,
   "wire_and_clinical_checks": 13,
   "sha256": {
     "evidence/configure-once-installer.json": "bbc531ebc7ea89355c2c47455b8c1472bd05cbb9a36568bc7741ac255f5ea277",
-    "evidence/configure-once-workflow.json": "9532380bf7f2a32e63dbfb8fe9106f105b3a182700909a18101672391be2d0fa",
-    "evidence/standalone-checks.json": "a289998d352a7ca7dc71ace8c1500a49abb3488b88b3e5576f96b3f8b2430b25",
-    "evidence/standalone-acceptance.json": "dad946fedaf228b52d4a15b82f802aa1e022a94b7d52b8ba80c5a87f49692f93",
-    "evidence/standalone-operator.json": "4c01b4b60bf80e89b70bb0b879a5b6374e94d702e713af4f3910229efa1f0a03",
-    "evidence/standalone-console.mp4": "3b96514a33b8d0dd921432f4ba2466b63f8eed34f11e20b38f12b1d03b54886d",
+    "evidence/configure-once-workflow.json": "8dfe20e06467d0c434be325f5a8d9df1acf03e081395fb291c5401e35ea7422b",
+    "evidence/standalone-checks.json": "68077b04b44731fe3146e8ad1526d6098dea514ee09592bf4afd0c612eccf4fb",
+    "evidence/standalone-acceptance.json": "e9c2abf5af2ee12d828360672c5ba979583ede6fa32fdbe3b27ef604f62d4e3d",
+    "evidence/standalone-operator.json": "7dafd0b19f63a54d13a56e63bab9c39396b5e3f4b4bfbd0fb7713d9cb73340ee",
+    "evidence/standalone-wheel.json": "9c82ad4866982dffe3dc75c951f748fd3f58a6fb8e587252ca9ebef6ca2c154a",
+    "evidence/standalone-console.mp4": "37d6239b3768aadf45e2664561fe5618400171786461b090e15c92550f9ff9a2",
     "evidence/standalone-edge.json": "4c95f65ba2934ee6a3784cb426faba2d4f740d75704b34ed880d04def16557ad",
-    "evidence/standalone-second-site.json": "8e99ee5b2b3cc9d80f8a9175069f8c19d251a603c69f4dd855b59ea156315e29",
-    "evidence/standalone-restore-check.json": "ad49d8e32bb1e2b0638d136ef3838982e6bb6935823b28f8f28ece9c998f8373",
-    "evidence/standalone-log-check.json": "5458bb5adfdbdf1ba54bbf2f6af32cc257812cd00e0b0bf6e5b42c4987aa9c4d",
-    "dist/care_labconnect-0.3.0-py3-none-any.whl": "73c458415f367593de19062c96b9b4fab235346be17340c6958a8d3d40cccb63",
+    "evidence/standalone-second-site.json": "d23aa8e1d409b305331c06fd7f2d8589080850e36fd63f6247bb8fa5654ea1eb",
+    "evidence/standalone-restore-check.json": "d4d26049c0616554e2d6e04e13a2e7da8be29a5da8d951385f577b110f83cf89",
+    "evidence/standalone-log-check.json": "93cb08db7322c6b1ce540bdc2b37c7fba13792923d2679858a16da9a5a311459",
+    "dist/care_labconnect-0.4.0-py3-none-any.whl": "5d8e0c12fc20654ffd7ec7a26458336bf073bb52ec4854cd58803df405d3fa83",
     "dist/labconnect-agent-linux-amd64": "042cfab330dd2d4cffb80b79d0575120886d6cdb6a0d7a5caa5f541b2716e6ed",
     "dist/labconnect-agent-linux-amd64.zip": "b674747a74f51934f5c4965cf981da922a097ad4dc493de98c01daffe5867c0c",
     "dist/labconnect-agent-windows-amd64.exe": "93783190795e78e4c2694011a0d63a6e656fe66c32e5ac935fb93d2e54c053ec",
     "dist/labconnect-agent-windows-amd64.zip": "8146e7c39062fa1c390c57cd871ee7c8276e3f924264b23de490b4a91b1737e7",
     "dist/SHA256SUMS-agent": "677cd1d8d577c10db706b1e6ed4a2badfa131cebe8235d3054eb46c1b519384f",
     "deploy/standalone/requirements.lock": "c41b2d9e5386e9dcb49aaedbde12c03c0c50cc2fb275dce90f85d4554ea255cd",
-    "frontend/package-lock.json": "7716da6ed40b5bbd14f1f21378260da8ab8813686180a70a8b0b52ec666e658c",
     "agent/go.sum": "d2b46387aede032cf8ac1dbe855eb9e106997c7cfef52c280086facf1533c7fc"
   },
-  "finished_at": "2026-12-06T15:21:15.231722+00:00",
-  "elapsed_seconds": 553.626
+  "browser_checks": 8,
+  "finished_at": "2026-12-07T03:43:09.631830+00:00",
+  "elapsed_seconds": 447.507
 }

@@ -6,10 +6,10 @@ The repository is a CARE plugin, frontend remote and local instrument service. T
 
 ## CARE backend and worker
 
-Build the Python wheel with `uv build --wheel --out-dir dist`. Install the same `care_labconnect-0.3.0-py3-none-any.whl` into the pinned CARE web, Celery worker and beat environments. Set the CARE plugin registration in its deployment environment.
+Build the Python wheel with `uv build --wheel --out-dir dist`. Install the same `care_labconnect-0.4.0-py3-none-any.whl` into the pinned CARE web, Celery worker and beat environments. Set the CARE plugin registration in its deployment environment.
 
 ```sh
-export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.3.0"}]'
+export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.4.0"}]'
 ```
 
 When other CARE plugins are present, include the entry in the existing array. In the deployment's Django settings, give `LABCONNECT_TENANT` the stable deployment identifier and set `LABCONNECT_DEMO = False` for a bench deployment. Configure one beat schedule for `labconnect.reconcile` with a five-second interval. Keep one scheduler for the deployment. The worker also receives an on-commit notification when a new receipt arrives.
@@ -25,7 +25,9 @@ Back up the database, run `python manage.py migrate`, then run `python manage.py
 
 ## CARE frontend
 
-Build the remote with `cd frontend && npm ci && npm run build`. Serve its `dist/` directory as one versioned unit. Register the remote entry through the pinned host's `REACT_ENABLED_APPS` configuration at host build time. The demo serves the remote at `/plugs/labconnect/assets/remoteEntry.js` alongside the CARE host and proxies the existing API at the same origin. Keep versioned chunks available to active sessions during a rollout. [Host setup script](../frontend/setup-host.sh) · [Plugin manifest](../frontend/src/manifest.tsx)
+For an existing embedded CARE deployment, the optional console lives at historical commit `10ac763a04de52792e78affa689b4b9f64a528bd`. From a checkout with that commit, run `make -f deploy/legacy.mk setup`. This explicit legacy setup extracts the archived interface and matching profiles into `.demo/archived-ui/` and builds the federated remote and matching CARE host. When installing from a shallow checkout or release archive, set `LABCONNECT_LEGACY_SOURCE` to the path of a trusted full Git checkout containing the commit. [Legacy setup helper](../deploy/legacy-ui.sh) · [Archived interface](https://github.com/ohcnetwork/care-lab-connect/tree/10ac763a04de52792e78affa689b4b9f64a528bd/frontend)
+
+Publish the contents of `.demo/archived-ui/frontend/dist/` together under `/plugs/labconnect/` on the embedded CARE site's origin. Configure the host's `REACT_ENABLED_APPS` at build time to load `ohcnetwork/labconnect@/plugs/labconnect/assets/remoteEntry.js`. Keep earlier versioned chunks available to staff with existing sessions.
 
 ## Edge service
 

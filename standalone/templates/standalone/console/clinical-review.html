@@ -1,0 +1,18 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+  {% if case %}{% include "standalone/console/clinical_decision.html" %}{% endif %}
+  <section class="panel stack" aria-labelledby="clinical-cases-heading">
+    <div class="panel-head"><h2 id="clinical-cases-heading">Held clinical results</h2><span class="badge">{{ cases|length }}</span></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Held clinical results table"><table>
+      <thead><tr><th scope="col">Instrument</th><th scope="col">Assay</th><th scope="col">Reason for review</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for r in cases %}
+        <tr><td>{{ r.instrument }}</td><td><strong>{{ r.code }}</strong></td><td>{{ r.reason }}</td>
+          <td><form method="post" action="{{ section_url }}#case-preview">{% csrf_token %}<input type="hidden" name="action" value="case-preview"><input type="hidden" name="analyte_id" value="{{ r.id }}"><button type="submit" class="btn btn-secondary">Preview result</button></form></td>
+        </tr>
+      {% empty %}<tr><td class="muted" colspan="4">No clinical results await a decision.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+{% endblock %}

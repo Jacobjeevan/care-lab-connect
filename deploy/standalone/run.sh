@@ -8,7 +8,6 @@ case "${1:-}" in
     uv venv --allow-existing -p 3.13.5 "$LC_ROOT/.standalone-venv"
     uv pip sync --require-hashes --python .standalone-venv/bin/python deploy/standalone/requirements.lock
     uv pip install --no-deps --python .standalone-venv/bin/python -e .
-    (cd frontend && npm ci --no-audit --no-fund && npm run build:standalone)
     lc_compose up -d --wait appdb
     app_env
     python -m django migrate --noinput
@@ -23,7 +22,7 @@ case "${1:-}" in
     daemon terminology python -m deploy.demo.terminology
     LC_SERVICE_CWD="$CARE_SRC" daemon stock-api python -m gunicorn config.wsgi:application --bind 127.0.0.1:9000 --workers 2 --threads 4 --timeout 50
     python scripts/wait_ready.py
-    LC_STOCK_HOST=1 LAB_UI_PORT=3001 daemon stock-ui node frontend/scripts/serve.mjs
+    daemon stock-ui python -m deploy.demo.stock_ui
     python -m tests.standalone_acceptance.seed
     ;;
   service)
@@ -55,7 +54,7 @@ PY
         python -m tests.standalone_acceptance.configure
         python -m tests.standalone_acceptance.enrollment
         python -m tests.standalone_acceptance.run
-        LAB_UI_SCREENSHOTS="${LAB_UI_SCREENSHOTS:-$LC_STATE/screenshots}" npm --prefix frontend run test:standalone -- --record
+        LAB_UI_SCREENSHOTS="${LAB_UI_SCREENSHOTS:-$LC_STATE/screenshots}" uv run --no-project --python "$LC_ROOT/.standalone-venv/bin/python" --with playwright==1.56.0 python -m tests.standalone_acceptance.browser
         python -m tests.standalone_acceptance.second_site
         python scripts/standalone_restore_check.py
         python scripts/standalone_log_check.py

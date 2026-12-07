@@ -1,0 +1,8 @@
+{% extends "standalone/console/base.html" %}
+{% block content %}
+<section class="panel access-error">
+  {% if not tabs %}<h1>{{ title|default:"Console unavailable" }}</h1>{% endif %}
+  <p class="alert danger" role="alert">{{ error }}</p>
+  <a href="/">Return to Lab Connect</a>
+</section>
+{% endblock %}

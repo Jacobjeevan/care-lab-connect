@@ -1,0 +1,192 @@
+"""Browser-form authentication, session-bound API dispatch, scope and replay behavior."""
+
+from uuid import UUID, uuid4
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.test import Client, RequestFactory, TestCase, override_settings
+
+from standalone.console import ConsoleError, FacilityAPI
+from standalone.models import Audit, Gateway
+from standalone.operators import role_names
+
+FACILITY = UUID("88fdab81-fe40-4b6a-b75d-f22d4302a838")
+
+
+@override_settings(
+    LABCONNECT_TENANT="console-test",
+    LABCONNECT_FACILITY_ID=str(FACILITY),
+    LABCONNECT_FACILITY_NAME="District laboratory",
+)
+class ConsoleFormTests(TestCase):
+    base = f"/facilities/{FACILITY}"
+    setup_url = base + "?tab=facility-setup"
+
+    def setUp(self):
+        self.client = Client(enforce_csrf_checks=True)
+        self.password = uuid4().hex
+        self.user = get_user_model().objects.create_user(
+            "console-user", password=self.password
+        )
+        self.grant("manage")
+
+    def grant(self, *roles):
+        self.user.groups.set(
+            [Group.objects.get_or_create(name=role_names()[role])[0] for role in roles]
+        )
+
+    def token(self):
+        return self.client.cookies[settings.CSRF_COOKIE_NAME].value
+
+    def login(self, target=None):
+        self.client.get("/login")
+        return self.client.post(
+            "/login",
+            {
+                "username": self.user.get_username(),
+                "password": self.password,
+                "csrfmiddlewaretoken": self.token(),
+                "next": target or self.base,
+            },
+        )
+
+    def post(self, path, body, **extra):
+        return self.client.post(
+            path, {**body, "csrfmiddlewaretoken": self.token()}, **extra
+        )
+
+    def test_session_csrf_login_deep_link_and_logout(self):
+        deep = self.base + "?tab=worklist"
+        challenge = self.client.get(deep)
+        self.assertEqual(challenge.status_code, 302)
+        form = self.client.get(challenge["Location"])
+        self.assertContains(form, 'method="post"')
+        self.assertEqual(form.context["next"], deep)
+        old = self.token()
+        credentials = {
+            "username": self.user.get_username(),
+            "password": self.password,
+            "next": deep,
+        }
+        no_token = self.client.post("/login", credentials)
+        self.assertContains(no_token, "submit the form again", status_code=403)
+        success = self.post("/login", credentials)
+        self.assertEqual((success.status_code, success["Location"]), (303, deep))
+        self.assertNotEqual(old, self.token())
+        work = self.client.get(deep, HTTP_ACCEPT="text/html")
+        self.assertContains(work, "District laboratory")
+        self.assertIn("no-store", work["Cache-Control"])
+        self.assertEqual(self.client.get("/logout").status_code, 405)
+        self.assertEqual(
+            self.client.post("/logout", {"csrfmiddlewaretoken": old}).status_code, 403
+        )
+        logged_out = self.post("/logout", {})
+        self.assertEqual(
+            (logged_out.status_code, logged_out["Location"]), (303, "/login")
+        )
+        self.assertEqual(self.client.get(deep).status_code, 302)
+
+    def test_forbidden_next_and_wrong_tenant_do_not_grant_access(self):
+        result = self.login("https://external.invalid/login?token=ignored")
+        self.assertEqual(result["Location"], self.base)
+        self.assertEqual(
+            self.client.get(f"/facilities/{uuid4()}?tab=worklist").status_code, 403
+        )
+        with override_settings(LABCONNECT_TENANT="second-tenant"):
+            self.assertEqual(self.client.get(self.base).status_code, 403)
+        self.grant("read")
+        self.assertEqual(
+            self.client.get(self.base + "?tab=clinical-review").status_code, 403
+        )
+        self.assertNotContains(self.client.get(self.base), "Clinical review")
+        self.assertEqual(
+            self.post(
+                self.setup_url, {"action": "enroll", "name": "Denied"}
+            ).status_code,
+            403,
+        )
+        self.assertFalse(Gateway.objects.exists())
+        self.grant()
+        self.assertEqual(self.client.get(self.base).status_code, 403)
+
+    def test_native_facility_form_calls_real_endpoint_and_preserves_failures(self):
+        self.login()
+        payload = {"action": "enroll", "name": "West <script>unsafe</script>"}
+        self.assertEqual(self.client.post(self.setup_url, payload).status_code, 403)
+        self.assertEqual(
+            self.post(self.setup_url, payload, HTTP_ORIGIN="null").status_code, 403
+        )
+        self.assertEqual(
+            self.post(self.setup_url, {**payload, "name": ""}).status_code, 400
+        )
+        self.assertFalse(Gateway.objects.exists())
+        issued = self.post(self.setup_url, payload, HTTP_ORIGIN="http://testserver")
+        self.assertEqual(issued.status_code, 200)
+        self.assertIn("no-store", issued["Cache-Control"])
+        code = issued.context["issued"]["credential"]
+        self.assertContains(issued, code)
+        gateway = Gateway.objects.get(facility_id=FACILITY, tenant="console-test")
+        self.assertEqual(
+            Audit.objects.get(action="enrollment_created").actor, self.user
+        )
+        reread = self.client.get(self.setup_url)
+        self.assertNotContains(reread, code)
+        self.assertNotContains(reread, "<script>unsafe</script>")
+        self.assertContains(reread, "West &lt;script&gt;unsafe&lt;/script&gt;")
+        confirmation = self.post(
+            self.setup_url, {"action": "revoke", "gateway": str(gateway.pk)}
+        )
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertFalse(Gateway.objects.get().revoked)
+        revoked = self.post(
+            self.setup_url, {"action": "confirm-revoke", "gateway": str(gateway.pk)}
+        )
+        self.assertEqual(revoked.status_code, 303)
+        self.assertTrue(Gateway.objects.get().revoked)
+        self.assertContains(
+            self.client.get(revoked["Location"]), "Gateway access revoked."
+        )
+        self.assertNotContains(
+            self.client.get(revoked["Location"]), "Gateway access revoked."
+        )
+
+    def test_internal_dispatch_still_requires_origin_session_csrf_and_scope(self):
+        self.login()
+        factory = RequestFactory()
+        posted = factory.post(self.setup_url, {})
+        posted.user = self.user
+        posted.session = self.client.session
+        dispatch = FacilityAPI(posted, FACILITY, "facility-setup")
+        with self.assertRaises(ConsoleError) as denied:
+            dispatch("lc-enroll", method="POST", data={"name": "Missing CSRF"})
+        self.assertEqual(denied.exception.status, 403)
+        with self.assertRaises(ConsoleError) as foreign:
+            dispatch("lc-dashboard", facility_id=uuid4())
+        self.assertEqual(foreign.exception.status, 403)
+        view_request = self.client.get(self.base).wsgi_request
+        with self.assertRaises(ConsoleError) as wrong_method:
+            FacilityAPI(view_request, FACILITY, "facility-setup")(
+                "lc-enroll", method="POST", data={"name": "GET"}
+            )
+        self.assertEqual(wrong_method.exception.status, 405)
+        self.assertFalse(Gateway.objects.exists())
+
+    def test_auto_refresh_and_public_assets_are_limited(self):
+        self.login()
+        self.assertContains(self.client.get(self.base), 'http-equiv="refresh"')
+        self.assertNotContains(
+            self.client.get(self.base + "?issue=deleted"), 'http-equiv="refresh"'
+        )
+        self.assertNotContains(self.client.get(self.setup_url), 'http-equiv="refresh"')
+        self.assertEqual(
+            self.client.get("/static/standalone/console.css")["Content-Type"],
+            "text/css; charset=utf-8",
+        )
+        self.assertEqual(
+            self.client.get("/static/standalone/unlisted.txt").status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/THIRD_PARTY_NOTICES.txt").content,
+            self.client.get("/static/standalone/THIRD_PARTY_NOTICES.txt").content,
+        )

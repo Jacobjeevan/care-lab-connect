@@ -4,18 +4,20 @@ import hashlib
 import http.client
 import json
 import os
-import re
 import secrets
 import subprocess
 import tempfile
 import time
 from http.cookies import SimpleCookie
 from pathlib import Path
+from urllib.parse import urlencode
 from uuid import uuid4
+
+from standalone_smoke_html import LoginPage
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/standalone"
-IMAGE = "care-labconnect-server:0.3.0"
+IMAGE = "care-labconnect-server:0.4.0"
 AUTH = "/api/labconnect/v1/auth/"
 
 
@@ -69,25 +71,24 @@ def smoke(directory):
 
     cookies: SimpleCookie = SimpleCookie()
 
-    def request(path, data=None, csrf=""):
+    def request(path, form=None):
         # The app receives this protocol header from its TLS-terminating reverse proxy.
         headers = {"Host": "localhost", "X-Forwarded-Proto": "https"}
         if cookies:
             headers["Cookie"] = "; ".join(f"{k}={m.value}" for k, m in cookies.items())
-        if data is not None:
+        if form is not None:
             headers.update(
                 {
-                    "Content-Type": "application/json",
+                    "Content-Type": "application/x-www-form-urlencoded",
                     "Origin": "https://localhost",
-                    "X-CSRFToken": csrf,
                 }
             )
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         try:
             connection.request(
-                "POST" if data is not None else "GET",
+                "POST" if form is not None else "GET",
                 path,
-                body=json.dumps(data) if data is not None else None,
+                body=urlencode(form) if form is not None else None,
                 headers=headers,
             )
             response = connection.getresponse()
@@ -95,7 +96,13 @@ def smoke(directory):
                 if name.lower() == "set-cookie":
                     cookies.load(value)
             body = response.read()
-            if response.status != 200:
+            if form is not None:
+                assert response.status in (302, 303)
+                assert (
+                    response.getheader("Location", "").rstrip("/")
+                    == f"/facilities/{facility}"
+                )
+            elif response.status != 200:
                 raise AssertionError(f"{path} returned HTTP {response.status}")
             return body
         finally:
@@ -115,11 +122,28 @@ def smoke(directory):
         compose("up", "-d", "--no-build")
         port = int(compose("port", "web", "8000").rsplit(":", 1)[1])
         ready()
-        html = request("/login").decode()
-
-        asset = re.search(r'<script[^>]+src="([^"]+\.js)"', html)
-        assert asset and len(request(asset[1])) > 10000
-        assert len(request("/THIRD_PARTY_NOTICES.txt")) > 100
+        login = LoginPage(request("/login"))
+        resources = {
+            *login.styles,
+            "/static/standalone/care-logo.svg",
+            "/THIRD_PARTY_NOTICES.txt",
+        }
+        checksums = {}
+        for url in sorted(resources):
+            source = ROOT / "standalone/static/standalone" / url.rsplit("/", 1)[-1]
+            content = request(url)
+            assert source.read_bytes() == content
+            checksums[source.name] = hashlib.sha256(content).hexdigest()
+        stamp = compose(
+            "exec",
+            "-T",
+            "web",
+            "python",
+            "-c",
+            "import shutil; from importlib.metadata import version; "
+            "assert not shutil.which('node'); print(version('care-labconnect'))",
+        )
+        assert stamp == IMAGE.rsplit(":", 1)[1]
         assert compose("exec", "-T", "web", "id", "-u") == "10001"
         web = compose("ps", "-q", "web")
         readonly = subprocess.check_output(
@@ -139,11 +163,18 @@ def smoke(directory):
             "--password-stdin",
             stdin=password + "\n",
         )
-        csrf = json.loads(request(AUTH + "session/"))["csrf_token"]
-        signed = json.loads(
-            request(AUTH + "login/", {"username": "smoke", "password": password}, csrf)
+        request(
+            "/login",
+            {
+                "username": "smoke",
+                "password": password,
+                "csrfmiddlewaretoken": login.fields["csrfmiddlewaretoken"],
+            },
         )
+        signed = json.loads(request(AUTH + "session/"))
         assert signed["authenticated"] and signed["facility_id"] == str(facility)
+        dashboard = request(f"/facilities/{facility}")
+        assert b"Bench overview" in dashboard and b"Machine setup" in dashboard
         assert (
             cookies["labconnect_session"]["secure"]
             and cookies["labconnect_session"]["httponly"]
@@ -166,12 +197,14 @@ def smoke(directory):
             compose("ps", "--services", "--status", "running").splitlines()
         )
         print(
-            "Verified the production image, migrations, worker, compiled console and local operator session."
+            "Verified the production image, migrations, worker, Django console and local operator session."
         )
         return {
             "status": "pass",
             "command": "python3 scripts/standalone_container.py",
             "image": IMAGE,
+            "installed_version": stamp,
+            "node_on_runtime_path": False,
             "docker_image_id": subprocess.check_output(
                 ["docker", "image", "inspect", "-f", "{{.Id}}", IMAGE], text=True
             ).strip(),
@@ -184,7 +217,9 @@ def smoke(directory):
             "secure_host_session_and_csrf": True,
             "local_role_login_over_proxy_boundary": True,
             "session_survived_web_and_worker_restart": True,
-            "compiled_console_asset": True,
+            "django_login_form_and_dashboard": True,
+            "packaged_stylesheets": len(login.styles),
+            "served_asset_sha256": checksums,
         }
     finally:
         compose("down", "-v", "--remove-orphans")

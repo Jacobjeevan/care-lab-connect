@@ -1,4 +1,4 @@
-"""Verify the independent application, compiled console, protocols and gateway."""
+"""Verify the independent Django application, installed wheel, protocols and gateway."""
 
 import json
 import os
@@ -99,11 +99,8 @@ def main():
     check("go-format", ["bash", "-ec", 'test -z "$(gofmt -l .)"'], ROOT / "agent")
     check("go-vet", ["go", "vet", "./..."], ROOT / "agent")
     check("go-race", ["go", "test", "-race", "-count=1", "./..."], ROOT / "agent")
-    check("console-check", ["npm", "run", "check"], ROOT / "frontend")
-    check("console-unit", ["npm", "test"], ROOT / "frontend")
-    check("console-build", ["npm", "run", "build:standalone"], ROOT / "frontend")
-    check("notices", ["npm", "run", "notices", "--", "--check"], ROOT / "frontend")
     check("server-wheel", ["uv", "build", "--wheel", "--out-dir", "dist"])
+    check("installed-wheel-console", [python, "scripts/standalone_wheel.py"])
     results["finished_at"] = datetime.now(UTC).isoformat()
     output.write_text(json.dumps(results, indent=2) + "\n")
     return int(any(row["exit_code"] for row in results["checks"].values()))

@@ -1,0 +1,37 @@
+{% extends "standalone/console/base.html" %}
+{% block content %}
+<section class="panel stack" aria-labelledby="machine-heading">
+  <div class="panel-head"><h2 id="machine-heading">Instrument and CARE activities</h2><p class="muted">Assign facility CARE activities to an instrument and approve their specimen and observation requirements.</p></div>
+  {% if dashboard.devices %}
+    <form method="get" class="row">
+      <input type="hidden" name="tab" value="machine-setup">
+      <label class="field">Machine
+        <select aria-label="Machine" name="machine" required><option value="">Choose a machine</option>
+          {% for d in dashboard.devices %}<option value="{{ d.id }}"{% if d.id == machine.id %} selected{% endif %}>{{ d.name }} · {{ d.profile }}{% if d.automation.state == "revoked" %} · Gateway revoked{% endif %}</option>{% endfor %}
+        </select>
+      </label><button class="btn btn-secondary">Open machine</button>
+    </form>
+  {% else %}<p>Bind an instrument and its connection before assigning activities.</p><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup">Open Facility setup</a>{% endif %}
+  {% if machine %}
+    <div class="row"><span class="badge">{{ state_name }}</span><span>{{ machine.profile }} · {{ workflow }}</span></div>
+    {% if machine.activities %}<p><strong>Saved activities</strong> · {% for item in machine.activities %}{{ item.title }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if machine.automation.state == "commissioning" %}<div class="alert"><strong>Commission this machine</strong><p>Inspect a test receipt and activate the instrument before routine operation.</p><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup&amp;machine={{ machine.id }}#commissioning">Open commissioning</a></div>{% endif %}
+    {% if revoked %}<div class="alert"><strong>Gateway revoked</strong><p>This machine’s gateway is no longer authorized.{% if machine.activities %} Release all saved activities to resolve a gateway re-enrolment conflict.{% else %} Bind a replacement gateway in Facility setup.{% endif %}</p></div>{% endif %}
+    {% if not permissions.approve %}<p class="muted">Activity changes require an operator with approval permission.</p>
+    {% elif plan %}{% include "standalone/console/setup_requirements.html" %}
+    {% elif revoked %}{% if machine.activities %}<form method="post">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="revision" value="{{ machine.activity_revision|default:0 }}"><button class="btn btn-secondary" name="action" value="review-release">Review release of all activities</button></form>{% endif %}
+    {% else %}
+      <form method="post" class="stack" aria-label="CARE activities">
+        {% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="revision" value="{{ machine.activity_revision|default:0 }}">
+        <h3>CARE activities</h3>
+        <div class="row"><label class="field">Find CARE activities<input type="search" name="title" maxlength="160" value="{{ activity_query }}" placeholder="Search by activity title"></label><button class="btn btn-secondary" name="action" value="find-activities">Search activities</button></div>
+        <fieldset class="stack"><legend>Facility CARE activities</legend>
+          {% for item in options %}<label><input type="checkbox" name="activity" value="{{ item.value }}"{% if item.selected %} checked{% endif %}> <strong>{{ item.title }}</strong> <small class="muted">{{ item.slug }}{% if item.version %} · v{{ item.version }}{% endif %}</small></label>
+          {% empty %}<p class="muted">No matching CARE activities.</p>{% endfor %}
+        </fieldset>
+        <div><button class="btn" name="action" value="review-requirements">Review requirements</button></div>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

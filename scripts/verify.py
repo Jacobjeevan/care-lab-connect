@@ -109,15 +109,28 @@ def main():
     record("native-artifacts", ["bash", "deploy/agent/build.sh"])
     record("backend-wheel", ["uv", "build", "--wheel", "--out-dir", "dist"])
     record("wheel-install", ["python", "scripts/wheel_smoke.py"])
-    record("ui-format-lint-types", ["npm", "run", "check"], ROOT / "frontend")
-    record("ui-tests", ["npm", "test"], ROOT / "frontend", capture=r"(?:#|ℹ) tests \d+")
+    record(
+        "ui-format-lint-types",
+        ["npm", "run", "check"],
+        Path(os.environ["LABCONNECT_LEGACY_UI"]),
+    )
+    record(
+        "ui-tests",
+        ["npm", "test"],
+        Path(os.environ["LABCONNECT_LEGACY_UI"]),
+        capture=r"(?:#|ℹ) tests \d+",
+    )
     record(
         "care-frontend-tests",
         ["npm", "run", "test:unit"],
         UI,
         capture=r"(?:#|ℹ) tests \d+",
     )
-    record("ui-build", ["npm", "run", "build:federated"], ROOT / "frontend")
+    record(
+        "ui-build",
+        ["npm", "run", "build:federated"],
+        Path(os.environ["LABCONNECT_LEGACY_UI"]),
+    )
     report["finished_at"] = datetime.now(UTC).isoformat()
     REPORT.write_text(json.dumps(report, indent=2) + "\n")
     return int(any(item["status"] != "pass" for item in report["checks"].values()))

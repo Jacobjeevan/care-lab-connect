@@ -1,6 +1,6 @@
 # Standalone Lab Connect HTTP API
 
-The v1 contract covers JSON endpoints on the Lab Connect origin. The console and gateway use this origin. Lab Connect opens a separate HTTPS connection to CARE when it needs a clinical record. Each installation serves one configured tenant and CARE facility UUID. [OpenAPI specification](../contracts/standalone-openapi-v1.json)
+The v1 contract covers JSON endpoints on the Lab Connect origin for gateways, site configuration and other API clients. The operator console uses Django-rendered pages and ordinary HTML forms on the same origin. A form carries the Django CSRF token. The JSON session and CSRF flow below is for API clients. Lab Connect opens a separate HTTPS connection to CARE when it needs a clinical record. Each installation serves one configured tenant and CARE facility UUID. [OpenAPI specification](../contracts/standalone-openapi-v1.json)
 
 ## Operators
 

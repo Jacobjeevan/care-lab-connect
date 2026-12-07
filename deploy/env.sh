@@ -24,7 +24,7 @@ export DATABASE_URL="postgres://labconnect:$LABCONNECT_DB_PASSWORD@127.0.0.1:${L
 export REDIS_URL="redis://127.0.0.1:${LABCONNECT_REDIS_PORT:-56389}/0"
 export CELERY_BROKER_URL="$REDIS_URL"
 export DJANGO_SETTINGS_MODULE="deploy.demo_settings"
-export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.3.0"}]'
+export ADDITIONAL_PLUGS='[{"name":"labconnect","package_name":"care-labconnect","version":"==0.4.0"}]'
 export LABCONNECT_TENANT=labconnect-synthetic
 export LABCONNECT_DEMO=True
 export CARE_URL="http://127.0.0.1:9000"
@@ -38,3 +38,7 @@ export COMPOSE_FILE="$LC_ROOT/deploy/compose.yaml"
 export SNOWSTORM_DEPLOYMENT_URL=http://127.0.0.1:9015/fhir
 export PATH="$LC_STATE/go/bin:$PATH"
 export CARE_FE_DIR="$CARE_FE_SRC"
+export LABCONNECT_LEGACY_UI="$LC_STATE/archived-ui/frontend"
+export LAB_OPERATOR_FILE="$LC_STATE/operator.json"
+export LAB_SEED_FILE="$LC_STATE/seed.json"
+export LAB_UI_EVIDENCE="$LC_ROOT/evidence/frontend-operator.json"

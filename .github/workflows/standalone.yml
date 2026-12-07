@@ -35,6 +35,10 @@ jobs:
           python -m django makemigrations --check --dry-run
           python -m django test tests --pattern='test_standalone*.py' --noinput
           python -m unittest discover -s tests/protocol
+      - name: Install the release wheel and verify the Django console
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python scripts/standalone_wheel.py
   containers:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -1,0 +1,53 @@
+{% load console_display %}
+<section class="panel stack" aria-labelledby="commissioning">
+  <div class="panel-head"><h2 id="commissioning">Commissioning</h2></div>
+  {% if dashboard.devices %}
+    <form method="get" class="row"><input type="hidden" name="tab" value="facility-setup"><input type="hidden" name="profile" value="{{ profile.id }}">
+      <label class="field">Test instrument<select aria-label="Test instrument" name="machine" required>{% for d in dashboard.devices %}<option value="{{ d.id }}"{% if d.id == machine.id %} selected{% endif %}>{{ d.name }} · {{ d.profile }}</option>{% endfor %}</select></label>
+      <button class="btn btn-secondary">Open instrument</button>
+    </form>
+  {% else %}<p class="muted">No instruments bound for commissioning.</p>{% endif %}
+  {% if machine %}
+    <div><strong>{{ machine.name }}</strong> · <span class="badge">{{ machine.status|status_label }}</span></div>
+    {% if permissions.approve %}<p><a class="btn btn-secondary" href="{{ console_path }}?tab=machine-setup&amp;machine={{ machine.id }}">Choose CARE activities</a></p>{% endif %}
+    {% if permissions.review %}<form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
+      <div class="row">
+        <label class="field">Commissioning barcode<input name="barcode" autocomplete="off" maxlength="180" required></label>
+        <label class="field">Test receipt<select aria-label="Test receipt" name="receipt_id" required><option value="">Choose test receipt</option>{% for r in test_receipts %}<option value="{{ r.id }}">{{ r.received_at|display_time }} · {{ r.accession }} · {{ r.id }}</option>{% endfor %}</select></label>
+      </div>
+      <label><input type="checkbox" name="connection_ok" value="yes" required> I verified the physical or simulated connection.</label>
+      <div><button class="btn btn-secondary" name="action" value="inspect-receipt">Inspect test run</button></div>
+    </form>{% endif %}
+    {% if machine.commissioning.analytes %}
+      <h3>Commissioning receipt</h3><p><strong>{{ machine.commissioning.barcode }}</strong> · {{ machine.commissioning.receipt_id }}</p>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Source assay</th><th scope="col">Value</th><th scope="col">Source unit</th><th scope="col">Result mapping</th></tr></thead>
+      <tbody>{% for o in machine.commissioning.analytes %}<tr><th scope="row">{{ o.code }}</th><td>{{ o.value }}</td><td>{{ o.unit }}</td><td>{% if o.mapped %}Approved{% else %}Needs approval{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% endif %}
+    {% if permissions.approve and machine.commissioning.connection_ok %}
+      <h3>Qualification</h3>
+      {% if dashboard.demo %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="simulated">
+        <span>Simulated qualification</span><button class="btn" name="action" value="activate">Activate instrument</button>
+      </form>{% endif %}
+      {% if qualified %}
+        <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
+          <fieldset class="stack"><legend>Bench-verified qualification</legend><p>{{ machine_profile.model }} · {{ machine_profile.firmware }}</p>
+            <p>Approver {{ username }} · {{ operator_id }}</p>
+            <div class="row"><label class="field">Host mode<input name="host_mode" required></label><label class="field">Sign-off date<input type="date" name="date" required></label></div>
+            <div class="row"><label class="field">Signed record (HTTPS or URN)<input name="record" pattern="(https://|urn:).+" required></label>
+            <label class="field">Signed record SHA-256<input name="sha256" pattern="[0-9a-f]{64}" required></label></div>
+            {% for d in direction_fields %}<fieldset><legend>{{ d.name|status_label }} bench evidence</legend>
+              <div class="row"><label class="field">Device role<input name="role_{{ d.name }}" value="{{ d.role }}" required></label>
+              <label class="field">Maximum response (ms)<input type="number" name="max_ms_{{ d.name }}" min="1" required></label>
+              <label class="field">Signed trace SHA-256<input name="trace_{{ d.name }}" pattern="[0-9a-f]{64}" required></label></div>
+            </fieldset>{% endfor %}
+          </fieldset>
+          <div><button class="btn" name="action" value="activate">Activate bench-verified instrument</button></div>
+        </form>
+      {% elif not dashboard.demo %}<p class="alert">Bench qualification for the configured directions is required before activation.</p>{% endif %}
+    {% endif %}
+    {% if permissions.manage %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="paused" value="{% if machine.source_paused %}no{% else %}yes{% endif %}">
+      <button class="btn btn-secondary" name="action" value="machine-hold">{% if machine.source_paused %}Resume instrument{% else %}Pause instrument{% endif %}</button>
+      {% if machine.profile_paused %}<span class="muted">The facility profile hold also applies.</span>{% endif %}
+    </form>{% endif %}
+  {% endif %}
+</section>

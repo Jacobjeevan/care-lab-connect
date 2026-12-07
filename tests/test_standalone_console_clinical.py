@@ -1,0 +1,362 @@
+"""Native HTML forms for the clinical bench use the normal scoped facility APIs."""
+
+from html.parser import HTMLParser
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from standalone import services
+from standalone.clinical_models import (
+    BenchRoute,
+    ParsedRun,
+    SourceAnalyte,
+    TubeAlias,
+    TubeLink,
+)
+from standalone.models import Assignment, Audit, Device, Gateway, Issue, Receipt
+from standalone.operators import role_names
+
+FACILITY = "191b9c5d-b022-4dc5-9267-848d0c86ee40"
+
+
+class Inputs(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.values = {}
+        self.links = []
+        self.feed(content.decode())
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if tag == "input" and attrs.get("name"):
+            self.values[attrs["name"]] = attrs.get("value")
+        if tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+
+
+@override_settings(
+    LABCONNECT_TENANT="console-clinical",
+    LABCONNECT_FACILITY_ID=FACILITY,
+    LABCONNECT_DEMO=True,
+    CARE_WEB_URL="https://care.example.test",
+)
+class ClinicalConsoleTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user("benchoperator")
+        self.browser = Client(enforce_csrf_checks=True)
+        self.browser.force_login(self.staff)
+        self.roles("approve", "review")
+        site = reverse("console-facility", kwargs={"facility": FACILITY})
+        self.worklist = site + "?tab=worklist"
+        self.review = site + "?tab=clinical-review"
+        self.dev = Device.objects.create(
+            gateway=Gateway.objects.create(
+                tenant="console-clinical", facility_id=FACILITY, name="Synthetic bench"
+            ),
+            name="Synthetic CBC",
+            profile="cbc-hl7-v1",
+            mode="query",
+            status="simulated",
+            activity_revision=None,
+            capabilities=["query", "push", "results"],
+            connection={},
+        )
+        (
+            self.patient,
+            self.report,
+            self.specimen,
+            self.order,
+            self.encounter,
+            self.definition,
+        ) = (uuid4() for _ in range(6))
+        self.work = services.revise_assignment(
+            self.dev,
+            self.order,
+            self.specimen,
+            "SAMPLE-PRIVATE-42",
+            [{"code": "WBC"}],
+            True,
+            "query",
+        )
+        r = self.browser.get(self.worklist)
+        self.assertEqual(r.status_code, 200)
+        self.csrf = Inputs(r.content).values["csrfmiddlewaretoken"]
+
+    def roles(self, *roles):
+        self.staff.groups.set(
+            [Group.objects.get_or_create(name=role_names()[role])[0] for role in roles]
+        )
+
+    def post(self, url, action, **body):
+        return self.browser.post(
+            url, {"csrfmiddlewaretoken": self.csrf, "action": action, **body}
+        )
+
+    def analyte(self, disposition):
+        r = Receipt.objects.create(
+            device=self.dev,
+            profile=self.dev.profile,
+            edge_id=uuid4(),
+            wire=b"private synthetic transport bytes",
+            digest="a" * 64,
+            captured_at=timezone.now(),
+            status="review" if disposition == "review" else "processed",
+        )
+        run = ParsedRun.objects.create(
+            device=self.dev,
+            profile=self.dev.profile,
+            run_id="RUN-" + str(uuid4()),
+            accession=self.work.accession,
+            specimen_type="EDTA",
+            sample_kind="patient",
+        )
+        return SourceAnalyte.objects.create(
+            run=run,
+            receipt=r,
+            code="WBC",
+            source={
+                "code": "WBC",
+                "value": "5.20",
+                "raw_value": "5.20",
+                "unit": "10*3/uL",
+                "status": "C",
+                "flags": "HH",
+                "reference_range": "4–11",
+            },
+            assignment=self.work,
+            revision=1,
+            patient_id=self.patient,
+            report_id=self.report,
+            observation_id=uuid4() if disposition == "posted" else None,
+            original_observation_id=uuid4(),
+            original_value={"value": "4.11", "unit": {"code": "10*3/uL"}},
+            disposition=disposition,
+            reason="Review synthetic correction.",
+        )
+
+    def test_native_order_report_provenance_and_private_filters(self):
+        source = self.analyte("posted")
+        page = self.browser.get(self.worklist)
+        self.assertIn(
+            f"https://care.example.test/facility/{FACILITY}/service_requests/{self.order}",
+            Inputs(page.content).links,
+        )
+        self.assertIn(
+            f"https://care.example.test/facility/{FACILITY}/patient/{self.patient}/diagnostic_reports/{self.report}",
+            Inputs(page.content).links,
+        )
+        self.assertContains(page, "Result provenance")
+        none = self.post(
+            self.worklist,
+            "filter-work",
+            search="NOT-THIS-TUBE",
+            instrument=str(self.dev.pk),
+        )
+        self.assertContains(none, "No matching assignments")
+        self.assertNotContains(none, self.work.accession)
+        self.assertTrue(
+            all(self.work.accession not in link for link in Inputs(page.content).links)
+        )
+        self.roles("read")
+        proof = self.post(self.worklist, "provenance", report=str(self.report))
+        self.assertContains(proof, source.run.run_id)
+        self.assertContains(proof, "5.20")
+        self.assertContains(proof, "HH")
+        self.assertNotContains(proof, "private synthetic transport bytes")
+        self.assertNotContains(proof, "Approve short barcode")
+        self.assertEqual(
+            self.post(self.worklist, "send", assignment_id=self.work.pk).status_code,
+            403,
+        )
+
+    def test_scoped_clinical_decision_preserves_original_and_rejects_changed_preview(
+        self,
+    ):
+        row = self.analyte("review")
+        clinical_issue = Issue.objects.create(
+            device=self.dev,
+            receipt=row.receipt,
+            code="clinical_review",
+            detail="Await a signed amendment decision.",
+        )
+        generic = self.post(
+            self.worklist, "resolve", issue_id=clinical_issue.pk, reason="Reviewed."
+        )
+        self.assertEqual(generic.status_code, 409)
+        clinical_issue.refresh_from_db()
+        self.assertTrue(clinical_issue.open)
+        self.dev.paused = True
+        self.dev.save(update_fields=["paused"])
+        held = self.browser.get(self.review)
+        self.assertContains(held, "Preview result")
+        preview = self.post(self.review, "case-preview", analyte_id=row.pk)
+        self.assertContains(preview, "4.11")
+        self.assertContains(preview, "5.20")
+        self.assertContains(preview, "View CARE report")
+        self.assertNotContains(preview, 'value="reprocess"')
+        digest = Inputs(preview.content).values["preview"]
+        args = {
+            "analyte_id": row.pk,
+            "decision": "document_amendment",
+            "note": "Reviewed source and followed the laboratory amendment procedure.",
+            "preview": digest,
+        }
+        self.assertEqual(
+            self.browser.post(
+                self.review, {"action": "case-decision", **args}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.post(
+                self.review, "case-decision", **{**args, "decision": "reprocess"}
+            ).status_code,
+            409,
+        )
+        row.reason = "Review the updated synthetic correction."
+        row.save(update_fields=["reason"])
+        self.assertEqual(
+            self.post(self.review, "case-decision", **args).status_code, 409
+        )
+        fresh = self.post(self.review, "case-preview", analyte_id=row.pk)
+        args["preview"] = Inputs(fresh.content).values["preview"]
+        self.roles("read")
+        self.assertEqual(
+            self.post(self.review, "case-decision", **args).status_code, 403
+        )
+        self.roles("review")
+        success = self.post(self.review, "case-decision", **args)
+        self.assertEqual(success.status_code, 303)
+        row.refresh_from_db()
+        self.assertEqual(row.disposition, "amendment_documented")
+        self.assertEqual(row.original_value["value"], "4.11")
+        self.assertEqual(row.reviewed_by, self.staff)
+        self.assertTrue(
+            Audit.objects.filter(
+                subject=row.pk, action="clinical.document_amendment", actor=self.staff
+            ).exists()
+        )
+
+    def test_resolve_unknown_requires_bench_outcome_then_separate_rerun(self):
+        self.work.status = "unknown"
+        self.work.save(update_fields=["status"])
+        issue = Issue.objects.create(
+            device=self.dev,
+            assignment=self.work,
+            code="unknown_delivery",
+            detail="Original instrument outcome unknown.",
+        )
+        form = self.browser.get(self.worklist + "&issue=" + str(issue.pk))
+        self.assertContains(form, 'id="issue-resolution"')
+        self.assertContains(form, "Confirmed bench outcome")
+        self.assertEqual(
+            self.post(
+                self.worklist,
+                "resolve",
+                issue_id=issue.pk,
+                reason="Checked bench.",
+                disposition="reviewed",
+            ).status_code,
+            400,
+        )
+        response = self.post(
+            self.worklist,
+            "resolve",
+            issue_id=issue.pk,
+            reason="Instrument confirmed no run.",
+            disposition="not_run",
+        )
+        self.assertEqual(response.status_code, 303)
+        preview = self.post(self.worklist, "prepare-rerun", assignment_id=self.work.pk)
+        self.assertContains(preview, "Reason for rerun")
+        self.assertEqual(Assignment.objects.count(), 1)
+        with patch("standalone.clinical.sync_device"):
+            repeat = self.post(
+                self.worklist,
+                "rerun",
+                assignment_id=self.work.pk,
+                reason="Bench authorized a repeat.",
+            )
+        self.assertEqual(repeat.status_code, 303)
+        self.assertTrue(Assignment.objects.filter(parent=self.work).exists())
+
+    def test_approve_scanned_alias_link_and_route_against_current_stock_tube(self):
+        care = Mock(facility=FACILITY, core=f"facility/{FACILITY}/")
+        top = {
+            "id": str(self.order),
+            "title": "CBC order",
+            "activity_definition": {"slug": "cbc"},
+            "encounter": {
+                "id": str(self.encounter),
+                "facility": {"id": FACILITY},
+                "patient": {"id": str(self.patient)},
+            },
+        }
+        second = {**top, "id": str(uuid4()), "title": "Additional test"}
+        tube = {
+            "id": str(self.specimen),
+            "accession_identifier": self.work.accession,
+            "service_request": top,
+        }
+        match = (top, tube)
+        care.label.side_effect = (
+            lambda code: ("found", match)
+            if code == self.work.accession
+            else ("absent", None)
+        )
+        care.tube.return_value = match
+        care.order.side_effect = lambda pk: top if str(pk) == top["id"] else second
+        care.orders_for_encounter.return_value = [top, second]
+        care.request.return_value = tube
+        panel = {
+            "observation_result_requirements": [
+                {
+                    "id": str(self.definition),
+                    "title": "White cell count",
+                    "facility": {"id": FACILITY},
+                }
+            ]
+        }
+        care.panel.return_value = panel
+        care.panel_by_slug.return_value = panel
+        with patch("standalone.clinical.client", return_value=care):
+            scan = self.post(self.worklist, "find-tube", accession=self.work.accession)
+            self.assertContains(scan, "Scanned accession")
+            self.assertContains(scan, "White cell count")
+            self.assertContains(scan, "Additional test")
+            posted = {"accession": self.work.accession, "specimen_id": self.specimen}
+            self.assertEqual(
+                self.post(self.worklist, "aliases", **posted, alias="E4").status_code,
+                303,
+            )
+            self.assertContains(
+                self.post(self.worklist, "find-tube", accession="E4"),
+                self.work.accession,
+            )
+            posted["service_request_id"] = second["id"]
+            self.assertEqual(
+                self.post(self.worklist, "tube-links", **posted).status_code, 303
+            )
+            self.assertEqual(
+                self.post(
+                    self.worklist,
+                    "routes",
+                    **posted,
+                    definition_id=self.definition,
+                    device_id=self.dev.pk,
+                ).status_code,
+                303,
+            )
+            self.roles("read")
+            self.assertEqual(
+                self.post(self.worklist, "aliases", **posted, alias="X4").status_code,
+                403,
+            )
+        self.assertEqual(TubeAlias.objects.count(), 1)
+        self.assertEqual(TubeLink.objects.get().approved_by, self.staff)
+        self.assertEqual(BenchRoute.objects.get().device, self.dev)

@@ -11,10 +11,10 @@
     "native_result_to_preliminary_report_with_local_definitions"
   ],
   "command": "python -m tests.standalone_acceptance.second_site",
-  "finished_at": "2026-12-06T15:21:11.088299+00:00",
+  "finished_at": "2026-12-07T03:43:06.266241+00:00",
   "phase": "complete",
   "profile": "cbc-hl7-v1",
-  "started_at": "2026-12-06T15:20:49.353298+00:00",
+  "started_at": "2026-12-07T03:42:44.291445+00:00",
   "status": "pass",
   "topology": "Two facilities on one stock CARE server, with separate Lab Connect installations and databases."
 }

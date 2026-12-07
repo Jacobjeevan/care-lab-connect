@@ -1,6 +1,6 @@
 # CARE Lab Connect
 
-Lab Connect is a standalone laboratory instrument service. It runs its own Care UI console, web API, worker and PostgreSQL database. A dedicated, facility-scoped CARE service account reads orders and sends preliminary results through stock CARE HTTP APIs. The laboratory keeps its ordinary CARE installation, barcode labels and clinical review workflow.
+Lab Connect is a standalone laboratory instrument service. In version 0.4.0, Django serves the staff console as HTML alongside the web API. A background worker and PostgreSQL database track instrument work and preliminary results. A dedicated, facility-scoped CARE service account reads orders and sends preliminary results through stock CARE HTTP APIs. The laboratory keeps its ordinary CARE installation, barcode labels and clinical review workflow.
 
 | Reference instrument | Transport | Workflows |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Connect the service to one CARE facility and choose the locations that supply th
 
 ## Try the synthetic lab
 
-On Linux x86-64 with Docker Compose, Python 3.13, uv, Node 24, Make, Git, Chromium, FFmpeg and OpenSSL:
+The complete synthetic demo runs on Linux x86-64 with Docker Compose, Python 3.13, uv, Make, Git, Chromium, FFmpeg and OpenSSL. Building the separate stock CARE website for the demo also uses Node 24. A Lab Connect installation for an existing CARE site uses the Python application and its packaged stylesheet.
 
 ```sh
 make verify
@@ -23,7 +23,7 @@ The synthetic lab starts two independent applications. Lab Connect opens at `htt
 
 | Command | What it does |
 | --- | --- |
-| `make setup` | Install the standalone Python runtime, compile the console and migrate its dedicated local database |
+| `make setup` | Install the standalone Python runtime and migrate its dedicated local database |
 | `make demo` | Provision the synthetic stock CARE site, start both apps, and exercise the analyzer and browser workflows |
 | `make interactive` | Open a live bench. Enter `scan`, `push` or `chemistry` to run a fresh tube |
 | `make test` | Set up the standalone app, build the native agent and run the software tests |
@@ -36,11 +36,11 @@ The synthetic lab starts two independent applications. Lab Connect opens at `htt
 | --- | --- |
 | Application, permissions, migrations and delivery ledger | [Standalone app](standalone) · [Server settings](lc_server) |
 | Stock CARE HTTP connector and clinical reconciliation | [CARE client](standalone/care_api.py) · [Worker](standalone/clinical_results.py) |
-| Operator console | [Care UI frontend](frontend) |
+| Operator console | [Django console](docs/frontend.md) |
 | Local transport and custody | [Go edge agent](agent) · [Native installers](deploy/agent) |
 | Interface definitions and model-specific evidence | [Standalone OpenAPI](contracts/standalone-openapi-v1.json) · [Profiles](profiles) · [Independent simulators](simulators) |
 | Production containers and synthetic acceptance | [Deployment](deploy/standalone) · [Live tests](tests/standalone_acceptance) |
 
-[Watch machine setup and CARE reporting (43 seconds)](evidence/configure-once-walkthrough.mp4) · [Verification](docs/verification.md) · [API contract](docs/standalone-contract.md) · [Profile author guide](docs/profiles.md) · [Physical qualification form](docs/bench-signoff.md)
+[Watch the Django console walkthrough (35 seconds)](evidence/django-console-walkthrough.mp4) · [Verification](docs/verification.md) · [API contract](docs/standalone-contract.md) · [Profile author guide](docs/profiles.md) · [Physical qualification form](docs/bench-signoff.md)
 
-The previous embedded CARE plugin is available for existing installations through `make -f deploy/legacy.mk`. Its registration, tables and event journal belong only to that deployment. [Legacy installation](docs/install.md)
+The optional legacy plug-in has its own in-CARE backend, federated interface and deployment instructions. [Legacy installation](docs/install.md)

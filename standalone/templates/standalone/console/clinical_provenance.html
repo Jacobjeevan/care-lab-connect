@@ -1,0 +1,18 @@
+{% load console_display %}
+<section class="panel stack" aria-labelledby="provenance-heading" id="provenance">
+  <div class="panel-head"><h2 id="provenance-heading">Instrument result provenance</h2><a href="{{ section_url }}">Close</a></div>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Instrument result provenance table">
+    <table>
+      <thead><tr><th scope="col">Assay and run</th><th scope="col">Source value</th><th scope="col">Interval and flag</th><th scope="col">Source status</th><th scope="col">Instrument time and receipt</th><th scope="col">Profile and mapping</th></tr></thead>
+      <tbody>{% for r in provenance_rows %}
+        <tr><td><strong>{{ r.source.code }}</strong><div class="muted">{{ r.run_id }}</div></td>
+          <td>{{ r.source.comparator }}{{ r.source.value|default:"Missing" }} {{ r.source.unit }}</td>
+          <td>{{ r.source.reference_range|default:"—" }} · {{ r.source.flags|default:"—" }}</td>
+          <td>{{ r.source_status }}</td>
+          <td>{{ r.source.instrument_time|display_time }}<div class="muted">Received {{ r.received_at|display_time }}</div></td>
+          <td>{{ r.profile }}<div class="muted">Work v{{ r.version }} · Mapping {{ r.mapping_id }}</div></td>
+        </tr>
+      {% empty %}<tr><td colspan="6" class="muted">No instrument provenance for this report.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>

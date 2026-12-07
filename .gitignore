@@ -15,4 +15,3 @@ artifacts/
 build/
 .standalone-demo/
 .standalone-venv/
-frontend/dist-standalone/

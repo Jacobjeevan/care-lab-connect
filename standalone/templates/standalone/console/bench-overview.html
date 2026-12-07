@@ -1,0 +1,62 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+  <dl class="metrics" aria-label="Bench summary">
+    <div><dt>Bound instruments</dt><dd>{{ instruments|length }}</dd></div>
+    <div><dt>Pending items</dt><dd>{{ pending_count }}</dd></div>
+    <div><dt>Oldest pending</dt><dd>{{ oldest_pending }}</dd></div>
+    <div><dt>Open exceptions</dt><dd>{{ open_issues|length }}</dd></div>
+  </dl>
+  <section class="panel" aria-labelledby="automatic">
+    <div class="panel-head"><h2 id="automatic">Automatic operation</h2>
+      {% if permissions.approve %}<a class="btn btn-secondary btn-small" href="?tab=machine-setup">Configure a machine</a>{% endif %}
+    </div>
+    {% if instruments %}
+    <div class="table-wrap"><table class="stack-narrow" aria-labelledby="automatic">
+      <thead><tr><th scope="col">Machine</th><th scope="col">CARE activities</th><th scope="col">Workflow</th><th scope="col">Status</th><th scope="col">Last complete CARE sync</th></tr></thead>
+      <tbody>{% for d in instruments %}<tr>
+        <th scope="row">{{ d.name }}</th>
+        <td data-label="CARE activities">{% for a in d.activities %}{{ a.title|default:a.slug }}{% if not forloop.last %}, {% endif %}{% empty %}None selected{% endfor %}</td>
+        <td data-label="Workflow">{{ d.mode|status_label }}</td>
+        <td data-label="Status"><div><span class="badge {{ d.automation.state|status_tone }}">{{ d.automation.state|status_label }}</span>{% if d.open_issues %}<small>{{ d.open_issues }} open exception{{ d.open_issues|pluralize }}</small>{% endif %}</div></td>
+        <td data-label="Last complete CARE sync">{% if d.automation.last_full_sync_at %}{{ d.automation.last_full_sync_at|display_time }}{% else %}No completed sync{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}
+    <p class="empty">Bind an instrument in <a href="?tab=facility-setup">Facility setup</a> to configure automatic work.</p>
+    {% endif %}
+  </section>
+  <section class="panel" aria-labelledby="instruments-heading">
+    <div class="panel-head"><h2 id="instruments-heading">Instruments</h2></div>
+    {% if instruments %}<div class="table-wrap"><table class="stack-narrow" aria-labelledby="instruments-heading">
+      <thead><tr><th scope="col">Instrument</th><th scope="col">Qualification</th><th scope="col">Connection</th><th scope="col">Last receipt</th><th scope="col">Queue</th></tr></thead>
+      <tbody>{% for d in instruments %}<tr>
+        <th scope="row">{{ d.name }}<small>{{ d.profile }}</small></th>
+        <td data-label="Qualification"><div>{% if d.paused %}<span class="badge warning">Paused</span>{% else %}<span class="badge {{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% endif %}</div></td>
+        <td data-label="Connection"><div>{{ d.connection_label }}<small>Gateway contact · {{ d.gateway_seen|display_time }}</small><small>Last message · {{ d.telemetry.last_message_at|display_time }}</small>
+          {% if d.telemetry.last_error %}<small>{{ d.telemetry.last_error|status_label }}</small>{% endif %}</div></td>
+        <td data-label="Last receipt">{{ d.last_receipt|display_time }}</td><td data-label="Queue">{{ d.queue_depth }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>{% else %}<p class="empty">No instruments have been assigned to this facility.</p>{% endif %}
+  </section>
+  <section class="panel" aria-labelledby="exceptions-heading">
+    <div class="panel-head"><h2 id="exceptions-heading">Exceptions needing review</h2></div>
+    {% if open_issues %}<div class="table-wrap"><table aria-labelledby="exceptions-heading">
+      <thead><tr><th scope="col">Instrument</th><th scope="col">Issue</th><th scope="col">Next step</th></tr></thead>
+      <tbody>{% for issue in open_issues %}<tr>
+        <th scope="row">{{ issue.instrument }}</th>
+        <td><strong>{{ issue.code|status_label }}</strong>{% if issue.message %}<small>{{ issue.message }}</small>{% endif %}</td>
+        <td>{% if permissions.review %}<a href="{% if issue.code == 'clinical_review' %}?tab=clinical-review{% else %}?tab=worklist&amp;issue={{ issue.id|urlencode }}#issue-resolution{% endif %}">Review</a>{% else %}Requires a reviewer{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>{% else %}<p class="empty">No open exceptions.</p>{% endif %}
+  </section>
+  <section class="panel" aria-labelledby="receipts-heading">
+    <div class="panel-head"><h2 id="receipts-heading">Recent receipts</h2></div>
+    {% if recent_receipts %}<div class="table-wrap"><table aria-labelledby="receipts-heading">
+      <thead><tr><th scope="col">Instrument</th><th scope="col">Receipt</th><th scope="col">Received</th><th scope="col">Processing</th></tr></thead>
+      <tbody>{% for r in recent_receipts %}<tr><th scope="row">{{ r.instrument }}</th><td class="mono">{{ r.id }}</td><td>{{ r.received_at|display_time }}</td><td><span class="badge {{ r.status|status_tone }}">{{ r.status|status_label }}</span></td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<p class="empty">No result messages received.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

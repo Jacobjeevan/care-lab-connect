@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  {% if auto_refresh %}<meta http-equiv="refresh" content="30">{% endif %}
+  <title>{{ title|default:"Laboratory" }} · Lab Connect</title>
+  <link rel="stylesheet" href="/static/standalone/care-tokens.css">
+  <link rel="stylesheet" href="/static/standalone/console.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="masthead">
+  <div class="masthead-inner">
+    <a class="brand" href="/" aria-label="Lab Connect home">
+      <img src="/static/standalone/care-logo.svg" width="80" height="21" alt="CARE">
+      <span>Lab Connect</span>
+    </a>
+    {% if username %}
+      <div class="session">
+        <span class="user-name">{{ username }}</span>
+        <form method="post" action="/logout">{% csrf_token %}<button class="btn btn-secondary btn-small" type="submit">Sign out</button></form>
+      </div>
+    {% endif %}
+  </div>
+</header>
+{% if tabs %}
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="facility" aria-label="Organization and facility">
+      <strong>{{ facility_name }}</strong>
+      <span title="{{ tenant }}">{{ tenant }}</span>
+    </div>
+    <nav aria-label="Lab Connect sections" class="site-nav">
+      {% for item in tabs %}
+        <a href="{{ item.url }}"{% if item.key == tab %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <main id="main-content" class="page" tabindex="-1">
+    <header class="page-head">
+      <div class="row"><h1>{{ title }}</h1>{% if dashboard.demo %}<span class="badge warning">Synthetic demo</span>{% endif %}</div>
+      {% if tab == "bench-overview" %}<a class="btn btn-secondary btn-small" href="{{ console_path }}">Refresh</a>{% endif %}
+    </header>
+{% else %}
+  <main id="main-content" class="public-page" tabindex="-1">
+{% endif %}
+    {% for message in messages %}<p class="alert success" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+{% if tabs %}</div>{% endif %}
+<footer class="legal"><a href="/THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
+</body>
+</html>

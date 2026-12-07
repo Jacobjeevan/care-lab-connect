@@ -1,12 +1,10 @@
 """Lab Connect settings. This process has no CARE database connection."""
 
 import os
-from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 from environ import Env
 
-BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["LABCONNECT_SECRET_KEY"]
 if not SECRET_KEY.strip():
     raise ImproperlyConfigured("Set LABCONNECT_SECRET_KEY to a private random secret.")
@@ -30,6 +28,7 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "django.contrib.messages",
     "rest_framework",
     "standalone",
 ]
@@ -39,6 +38,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 AUTH_PASSWORD_VALIDATORS = [
@@ -49,7 +49,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
-CSRF_FAILURE_VIEW = "standalone.operators.csrf_failure"
+CSRF_FAILURE_VIEW = "standalone.console.csrf_failure"
 SESSION_COOKIE_NAME = "labconnect_session"
 CSRF_COOKIE_NAME = "labconnect_csrf"
 SESSION_COOKIE_SECURE = not LABCONNECT_DEMO
@@ -73,6 +73,17 @@ REST_FRAMEWORK = {
 USE_TZ = True
 TIME_ZONE = "UTC"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-LABCONNECT_UI_DIR = Path(
-    os.getenv("LABCONNECT_UI_DIR", BASE_DIR / "frontend/dist-standalone")
-)
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.messages.context_processors.messages",
+            ]
+        },
+    }
+]
+STATIC_URL = "/static/"
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"

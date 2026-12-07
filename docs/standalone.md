@@ -5,8 +5,8 @@ Run one Lab Connect installation per CARE deployment and laboratory facility. Ea
 ```mermaid
 flowchart LR
   A[Analyzer] <-->|MLLP or serial| G[Lab gateway]
-  G <-->|Outbound HTTPS| L[Lab Connect API]
-  T[Lab technician] -->|Local session| L
+  G <-->|Gateway API over HTTPS| L[Lab Connect Django web app]
+  T[Lab technician] -->|HTML pages and forms| L
   L <--> D[(Lab Connect PostgreSQL)]
   W[Lab Connect worker] <--> D
   L <-->|Scoped HTTPS reads| C[Stock CARE API]
@@ -34,7 +34,7 @@ flowchart LR
 
 ## Install the service
 
-Use the included production Compose definition on a host with Docker, or run the same image in your container platform. The image contains the compiled standalone console, supported profiles and server code. The stack creates a PostgreSQL database for Lab Connect, runs its migrations, then starts a Gunicorn web process and a separate durable-queue worker. The lab gateway uses HTTPS at `/api/labconnect/v1/edge/`.
+Use the included production Compose definition on a host with Docker, or run the same image in your container platform. The Python image includes the Django HTML templates, local stylesheet, supported profiles and server code. For an existing CARE site, deploy Lab Connect under its own hostname and keep the ordinary CARE website and API in place. The stack creates a PostgreSQL database for Lab Connect, runs its migrations, then starts a Gunicorn web process and a separate durable-queue worker. The lab gateway uses HTTPS at `/api/labconnect/v1/edge/`.
 
 Run the guided configuration from the repository root. Have the CARE API and staff web origins, the public Lab Connect URL and the service account credentials ready. Supply a new filename in an existing private directory. Choose the accessible facility and the active locations that will supply orders. The helper tests access to those worklists and catalogs, generates deployment secrets and writes the private environment file. Preserve it for subsequent starts and upgrades.
 
@@ -62,7 +62,7 @@ Enrol the gateway and configure the CARE activities for each machine in the cons
 
 ## Use the Python wheel
 
-The production image includes the compiled console. For a Python-managed installation, use Python 3.13, install the release wheel and its [locked dependencies](../deploy/standalone/requirements.lock), copy `frontend/dist-standalone/` from the release archive to a readable static directory and set `LABCONNECT_UI_DIR` to its absolute path. Supply the same environment used by the containers. Run `labconnect-server migrate`, provision the local operator, and supervise both `gunicorn lc_server.wsgi:application` and `labconnect-server labconnect_worker`. Terminate HTTPS at the application’s dedicated hostname.
+Use Python 3.13 and install the release wheel with its locked Python dependencies. The wheel contains the Django templates and local static assets for the operator console. Supply the same environment used by the containers, run `labconnect-server migrate` and provision the local operator. Supervise `gunicorn lc_server.wsgi:application` and `labconnect-server labconnect_worker`. Terminate HTTPS at the application’s dedicated hostname. Operators can open the console directly in a browser with JavaScript disabled. [Locked dependencies](../deploy/standalone/requirements.lock) · [Operator console](frontend.md)
 
 ## Order freshness and result recovery
 
@@ -78,7 +78,7 @@ When checking the CARE API, use `DiagnosticReport.status` for clinical release. 
 
 Back up Lab Connect with PostgreSQL `pg_dump -Fc`, protect the credential store separately, and retain the gateway bbolt state as described in the [edge guide](edge-agent.md). Restore Lab Connect into a new empty database. Before reopening dispatch, reconcile its restored write intents and uncertain deliveries against the actual CARE reports and instrument logs. Restore the CARE database through its own operating procedure. [Backup and log verification](standalone-recovery.md)
 
-To upgrade, pause dispatch, back up the local database, deploy the same release to the web app and worker, run `labconnect-server migrate` and confirm `/health/` and the facility dashboard. An embedded deployment requires a planned cutover. Pause the old gateway, reconcile outstanding receipts and uncertain sends there, keep its ledger for audit, commission new gateway identities and approve mappings in the independent installation. Scope each instrument to one active deployment during cutover.
+To upgrade, pause dispatch, back up the local database, deploy the same release to the web app and worker, run `labconnect-server migrate` and confirm `/health/` and the facility dashboard. Version 0.4.0 serves the console from the Python package. Remove any reverse-proxy rule that sends Lab Connect page requests to an older static index so Django receives them. An embedded deployment requires a planned cutover. Pause the old gateway, reconcile outstanding receipts and uncertain sends there, keep its ledger for audit, commission new gateway identities and approve mappings in the independent installation. Scope each instrument to one active deployment during cutover.
 
 Upgrading from standalone 0.2 preserves existing machine settings, raw receipts and mapping history. Existing machines appear as **Legacy configuration** until an approver saves a CARE activity selection for them. Newly bound machines start with an empty selection. Assign each activity to its intended machine before resuming automatic work. [Machine setup and ownership](configure-once.md#connect-and-approve-each-machine)
 

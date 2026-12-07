@@ -10,13 +10,8 @@
 !lc_server/**
 !profiles/
 !profiles/**
-!frontend/
-!frontend/**
 !deploy/
 !deploy/standalone/
 !deploy/standalone/requirements.lock
-frontend/node_modules
-frontend/dist
-frontend/dist-standalone
 **/__pycache__
 **/*.pyc

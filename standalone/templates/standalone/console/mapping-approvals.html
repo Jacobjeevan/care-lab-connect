@@ -1,0 +1,46 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+{% if permissions.approve %}
+<section class="panel stack" aria-labelledby="activity-mapping-heading">
+  <h2 id="activity-mapping-heading">Activity-based mappings</h2>
+  <p>Review each machine’s specimen and observation requirements together in Machine setup.</p>
+  <p><a class="btn btn-secondary" href="{{ console_path }}?tab=machine-setup">Open machine setup</a></p>
+</section>
+{% if manual_devices %}
+<section class="panel stack" aria-labelledby="mapping-heading">
+  <h2 id="mapping-heading">Individual mapping approval</h2>
+  <form method="get" class="row"><input type="hidden" name="tab" value="mapping-approvals">
+    <label class="field">Instrument<select aria-label="Instrument" name="machine">{% for d in manual_devices %}<option value="{{ d.id }}"{% if d.id == machine.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+    <label class="field">Find CARE definition<input type="search" name="title" maxlength="160" placeholder="Search by title" value="{{ definition_query }}"></label><button class="btn btn-secondary">Find definitions</button>
+  </form>
+  <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="title" value="{{ definition_query }}">
+    <div class="row">
+      <label class="field">Direction<select aria-label="Direction" name="direction"><option value="result">Incoming result</option>{% if outgoing %}<option value="order">Outgoing order</option>{% endif %}</select></label>
+      <label class="field">Instrument assay<select aria-label="Instrument assay" name="source_code" required><option value="">Choose source code</option>{% for a in assays %}<option value="{{ a.code }}">{{ a.code }} · {{ a.specimen }} · {{ a.unit }}</option>{% endfor %}</select></label>
+      <label class="field">CARE observation definition<select aria-label="CARE observation definition" name="definition_id" required><option value="">Choose definition</option>{% for d in definitions %}<option value="{{ d.id }}">{{ d.title }} · {{ d.slug }}</option>{% endfor %}</select></label>
+    </div>
+    <div><button class="btn btn-secondary" name="action" value="review-mapping">Review mapping</button></div>
+  </form>
+  {% if mapping %}
+    <section class="stack" aria-label="Mapping preview">
+      <h3>Mapping preview</h3><p><strong>{{ mapping.source_code }}</strong> · {{ mapping.direction|status_label }} · {{ target.title }}</p>
+      <dl><dt>Specimen</dt><dd>{{ mapping.specimen_type }}</dd><dt>Instrument unit</dt><dd>{{ mapping.unit }}</dd><dt>CARE unit</dt><dd>{{ target.permitted_unit.code|default:"Unspecified" }}</dd>
+        <dt>Method</dt><dd>{{ mapping.method|default:"Unspecified" }}</dd><dt>Source coding system</dt><dd>{{ mapping.coding_system }}</dd><dt>CARE coding system</dt><dd>{{ target.code.system|default:"Unspecified" }}</dd></dl>
+      <form method="post">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="mapping_review" value="{{ mapping_review }}">
+        <button class="btn" name="action" value="save-mapping">Approve mapping</button>
+      </form>
+    </section>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+<section class="panel stack" aria-labelledby="approved-heading">
+  <h2 id="approved-heading">Approved mappings</h2>
+  {% if history %}<div class="table-wrap"><table><thead><tr><th scope="col">Instrument</th><th scope="col">Direction</th><th scope="col">Assay</th><th scope="col">CARE definition</th><th scope="col">Specimen · unit</th><th scope="col">Revision</th></tr></thead>
+  <tbody>{% for m in history %}<tr><th scope="row">{{ m.machine_name }}</th><td>{{ m.direction|status_label }}</td><td>{{ m.source_code }}</td><td>{{ m.definition_name }}</td><td>{{ m.specimen_type }} · {{ m.unit }}</td><td>v{{ m.version }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">No assay mappings approved.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

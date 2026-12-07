@@ -1,0 +1,77 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+{% if issued %}
+<section class="panel stack" aria-label="Single-use gateway credential">
+  <h2>Single-use gateway credential</h2><p>Enter this code at the gateway. It expires {{ issued.expires_at|display_time }}.</p>
+  <p><code>{{ issued.credential }}</code></p>
+  <p><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup">Hide credential</a></p>
+</section>
+{% elif confirm_gateway %}
+<section class="panel stack" aria-label="Confirm gateway change">
+  <h2>{{ gateway_operation|capfirst }} credentials for {{ confirm_gateway.name }}?</h2><p>The gateway will lose access with its current credential.</p>
+  <form method="post" class="row">{% csrf_token %}<input type="hidden" name="gateway" value="{{ confirm_gateway.id }}">
+    <a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup">Cancel</a>
+    <button class="btn" name="action" value="confirm-{{ gateway_operation }}">Confirm {{ gateway_operation }}</button>
+  </form>
+</section>
+{% else %}
+<section class="panel stack" aria-labelledby="gateways-heading">
+  <div class="panel-head"><h2 id="gateways-heading">Facility gateways</h2></div>
+  {% if dashboard.gateways %}<div class="table-wrap"><table><thead><tr><th scope="col">Gateway</th><th scope="col">Last contact</th><th scope="col">Access</th>{% if permissions.manage %}<th scope="col">Actions</th>{% endif %}</tr></thead>
+  <tbody>{% for g in dashboard.gateways %}<tr>
+    <th scope="row">{{ g.name }}</th><td>{{ g.last_seen|display_time }}</td><td><span class="badge">{% if g.revoked %}Revoked{% elif g.last_seen %}Enrolled{% else %}Awaiting enrolment{% endif %}</span></td>
+    {% if permissions.manage %}<td><form method="post" class="row">{% csrf_token %}<input type="hidden" name="gateway" value="{{ g.id }}">
+      <button class="btn btn-secondary" name="action" value="rotate">{% if g.revoked %}Re-enrol{% else %}Rotate{% endif %}</button>
+      {% if not g.revoked %}<button class="btn btn-secondary" name="action" value="revoke">Revoke</button>{% endif %}
+    </form></td>{% endif %}
+  </tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No gateways enrolled.</p>{% endif %}
+  {% if permissions.manage %}<form method="post" class="row">{% csrf_token %}
+    <label class="field">New gateway name<input name="name" maxlength="120" placeholder="e.g. Main laboratory" required></label>
+    <button class="btn" name="action" value="enroll">Issue credential</button>
+  </form>{% endif %}
+</section>
+{% if permissions.manage %}
+<section class="panel stack" aria-labelledby="bind-heading">
+  <div class="panel-head"><h2 id="bind-heading">Bind an instrument</h2></div>
+  {% if available_gateways %}
+    <form method="get" class="row"><input type="hidden" name="tab" value="facility-setup"><input type="hidden" name="machine" value="{{ machine.id }}">
+      <label class="field">Profile revision<select aria-label="Profile revision" name="profile">{% for p in profiles %}<option value="{{ p.id }}"{% if p.id == profile.id %} selected{% endif %}>{{ p.model }} · v{{ p.revision }}</option>{% endfor %}</select></label>
+      <button class="btn btn-secondary">Choose profile</button>
+    </form>
+    <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="profile" value="{{ profile.id }}">
+      <div class="row">
+        <label class="field">Instrument name<input name="name" maxlength="120" required></label>
+        <label class="field">Gateway<select aria-label="Gateway" name="gateway" required><option value="">Choose gateway</option>{% for g in available_gateways %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+        <label class="field">Workflow<select aria-label="Workflow" name="mode">{% for key,label in modes %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+      </div>
+      {% if profile.transport == "serial-astm" %}
+        <label class="field">Serial port<input name="port" placeholder="/dev/ttyUSB0 or COM3" required></label><p class="muted">9600 baud · 8N1</p>
+      {% else %}
+        <div class="row">
+          <label class="field">MLLP listener<input name="listen" placeholder="0.0.0.0:2575" required></label>
+          <label class="field">Instrument peer IP<input name="peer_ip" placeholder="192.0.2.10" required></label>
+          <label class="field">Push destination<input name="push_address" placeholder="192.0.2.10:2576"><small class="muted">Required for automatic order delivery.</small></label>
+        </div>
+      {% endif %}
+      <div><button class="btn" name="action" value="bind">Bind instrument</button></div>
+    </form>
+  {% else %}<p class="muted">Enrol a gateway before binding an instrument.</p>{% endif %}
+</section>
+{% endif %}
+{% include "standalone/console/setup_commissioning.html" %}
+{% if permissions.manage and holds %}
+<section class="panel stack" aria-labelledby="profiles-heading">
+  <h2 id="profiles-heading">Profile holds</h2>
+  <div class="table-wrap"><table><thead><tr><th scope="col">Profile revision</th><th scope="col">Affected instruments</th><th scope="col">Facility hold</th><th scope="col">Action</th></tr></thead>
+    <tbody>{% for h in holds %}<tr><th scope="row">{{ h.id }}</th><td>{{ h.names|join:", " }}</td><td>{% if h.paused %}Paused{% else %}Available{% endif %}</td>
+      <td><form method="post">{% csrf_token %}<input type="hidden" name="profile" value="{{ h.id }}"><input type="hidden" name="paused" value="{% if h.paused %}no{% else %}yes{% endif %}">
+        <button class="btn btn-secondary" name="action" value="profile-hold">{% if h.paused %}Lift profile hold{% else %}Pause profile{% endif %}</button>
+      </form></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}
