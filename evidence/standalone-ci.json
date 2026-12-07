@@ -1,17 +1,17 @@
 {
-  "commit": "d4afe36c7df24cea81879142dfff9d746f0befe9",
-  "release": "0.3.0",
+  "commit": "56438a22d3f226f3a5c275d0eeceed44c55c2e20",
+  "release": "0.4.0",
   "runs": [
     {
       "name": "Native gateway service",
-      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532591",
+      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455046",
       "conclusion": "success",
-      "started_at": "2026-12-06T15:22:35Z",
-      "finished_at": "2026-12-06T15:23:37Z",
+      "started_at": "2026-12-07T03:44:32Z",
+      "finished_at": "2026-12-07T03:45:32Z",
       "jobs": [
         {
           "name": "service (windows-2025)",
-          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532591/job/146135664526",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455046/job/146382950205",
           "conclusion": "success",
           "steps": [
             "Set up job",
@@ -26,7 +26,7 @@
         },
         {
           "name": "service (ubuntu-24.04)",
-          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532591/job/146135664861",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455046/job/146382950483",
           "conclusion": "success",
           "steps": [
             "Set up job",
@@ -43,14 +43,14 @@
     },
     {
       "name": "Standalone deployment",
-      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532604",
+      "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455108",
       "conclusion": "success",
-      "started_at": "2026-12-06T15:22:35Z",
-      "finished_at": "2026-12-06T15:23:43Z",
+      "started_at": "2026-12-07T03:44:32Z",
+      "finished_at": "2026-12-07T03:45:33Z",
       "jobs": [
         {
           "name": "CARE order routing and machine configuration",
-          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532604/job/146135664559",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455108/job/146382950381",
           "conclusion": "success",
           "steps": [
             "Set up job",
@@ -58,6 +58,7 @@
             "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
             "Install the standalone runtime",
             "Check the interface contract, migrations and machine routing",
+            "Install the release wheel and verify the Django console",
             "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
             "Stop containers",
             "Complete job"
@@ -65,7 +66,7 @@
         },
         {
           "name": "containers",
-          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47666532604/job/146135664916",
+          "url": "https://github.com/ohcnetwork/care-lab-connect/actions/runs/47744455108/job/146382950824",
           "conclusion": "success",
           "steps": [
             "Set up job",

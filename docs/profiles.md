@@ -7,7 +7,7 @@ OHC owns the two local wire contracts below. Both are synthetic, ASCII-only inst
 | OHC Reference CBC sim-1.0, cbc-hl7-v1 | MLLP over TCP | ORU^R01, durable commit | QBP^Q11 / RSP^K11 | OML^O21 / ORL^O22 | Operator reconciliation | C status, linked review |
 | OHC Reference Chemistry sim-1.0, chem-astm-v1 | Serial, 9600 8N1 | Numbered ENQ session | Unsupported | Unsupported | Unsupported | C status, linked review |
 
-Capabilities marked `simulated` in the profiles describe the source of model evidence. Actual cross-boundary execution is recorded in [verification.md](verification.md). Neither binding provides hardware evidence. Enable a physical model only for the directions its lab lead signs off. [Bench sign-off](bench-signoff.md)
+Capabilities marked `simulated` in the profiles describe the source of model evidence. Actual cross-boundary execution is recorded in [verification.md](verification.md). Neither binding provides hardware evidence. Enable a physical model only for the directions its lab lead signs off. [Bench sign-off](bench-signoff.md) [Instrument interfaces compared with the eGov gateway](gateway-comparison.md)
 
 ## CBC
 

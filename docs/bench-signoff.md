@@ -9,6 +9,9 @@ Create one copy per instrument, firmware, profile revision and facility. Record 
 | Instrument host interface option and enabled mode | |
 | Profile ID, revision, agent/server build | |
 | Ethernet endpoint and peer identity or COM/TTY and adapter | |
+| Who opens the result and order connections, whether they share a socket, and how the link reconnects | |
+| Native query and reply types, accession field, order acceptance code and control-ID field | |
+| ASTM record and message boundaries, frame numbering and checksum, or MLLP pre-frame bytes and delimiters | |
 | Documented baud, parity, byte size, stop bits, flow control | |
 | OEM host guide title, edition, authorization, trace reference | |
 | Directions requested and prior qualification | |
