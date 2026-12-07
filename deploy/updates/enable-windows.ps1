@@ -29,7 +29,10 @@ function Protect-Directory([string]$Path) {
             $dir.Create($security)
         }
     }
-    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    # Exists cached a failed lookup before creation. Read the actual attributes
+    # before testing reparse points, since all bits are set on a missing entry.
+    $dir.Refresh()
+    if (-not $dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'The update directory must be a local directory without redirection.'
     }
     $old = Get-Acl -LiteralPath $Path

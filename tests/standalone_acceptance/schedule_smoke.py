@@ -92,6 +92,22 @@ def windows(token):
             run(*installer, "-Disable")
         assert run(*powershell, f"({task}).State") == "Disabled"
 
+        # Fresh real directories must work on first enable; actual junctions
+        # must still be rejected before the installer changes any ACL or task.
+        with tempfile.TemporaryDirectory() as fake_program_data:
+            parent = Path(fake_program_data)
+            target = parent / "redirect-target"
+            target.mkdir()
+            junction = parent / "CARE Lab Connect Updates"
+            run("cmd", "/d", "/c", "mklink", "/J", junction, target)
+            check = subprocess.run(
+                [*installer, "-Disable"],
+                env={**os.environ, "ProgramData": str(parent)},
+                capture_output=True,
+                text=True,
+            )
+            assert check.returncode != 0 and "without redirection" in check.stderr
+
 
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
