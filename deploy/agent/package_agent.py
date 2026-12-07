@@ -53,15 +53,33 @@ def main():
             )
         else:
             files.append(ROOT / "deploy/agent/install-windows.ps1")
+        updates = ROOT / "deploy/updates"
+        scheduler = "enable-linux.sh" if os_name == "linux" else "enable-windows.ps1"
+        update_files = [
+            (f"updates/{name}", (updates / name).read_bytes())
+            for name in (
+                scheduler,
+                "setup_schedule.py",
+                "update.py",
+                "release_feed.py",
+                "gateway.py",
+                "server.py",
+                "VERSION",
+            )
+        ]
         archive = DIST / f"labconnect-agent-{os_name}-amd64.zip"
         with zipfile.ZipFile(archive, "w") as bundle:
-            for filename, data in [(f.name, f.read_bytes()) for f in files] + [
-                ("THIRD_PARTY_NOTICES.txt", licenses)
-            ]:
+            for filename, data in (
+                [(f.name, f.read_bytes()) for f in files]
+                + [("THIRD_PARTY_NOTICES.txt", licenses)]
+                + update_files
+            ):
                 info = zipfile.ZipInfo(filename, date_time=(2025, 1, 1, 0, 0, 0))
                 info.create_system = 3
                 info.external_attr = (
-                    0o100755 if filename in (exe, "install-linux.sh") else 0o100644
+                    0o100755
+                    if filename in (exe, "install-linux.sh", "updates/enable-linux.sh")
+                    else 0o100644
                 ) << 16
                 bundle.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
         with zipfile.ZipFile(archive) as verify:

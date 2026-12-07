@@ -1,0 +1,106 @@
+name: Publish stable release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release version and trusted source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_stable.py verify-tag "$GITHUB_REF_NAME"
+      - name: Check publisher retries and asset integrity
+        run: python3 -m unittest tests.test_release_publisher
+
+  native:
+    needs: tag
+    uses: ./.github/workflows/agent-native.yml
+
+  standalone:
+    needs: tag
+    uses: ./.github/workflows/standalone.yml
+
+  build:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.25.5'
+          cache-dependency-path: agent/go.sum
+      - name: Build and verify the gateway binaries and installer archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash deploy/agent/build.sh
+          (cd dist && sha256sum -c SHA256SUMS-agent)
+          [[ "$(dist/labconnect-agent-linux-amd64 version)" == "labconnect-agent release ${GITHUB_REF_NAME#v} contract 1" ]]
+      - name: Build, test and export the tagged Linux amd64 server image
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          image="care-labconnect-server:$version"
+          docker build --platform linux/amd64 -f deploy/standalone/Dockerfile -t "$image" .
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" == "linux/amd64" ]]
+          docker run --rm -i --entrypoint python "$image" - "$version" <<'PYTHON'
+          import sys
+          from importlib.metadata import version
+          from importlib.resources import files
+          assert version("care-labconnect") == sys.argv[1]
+          assert files("standalone").joinpath("templates/standalone/console/login.html").is_file()
+          assert files("standalone").joinpath("static/standalone/console.css").is_file()
+          PYTHON
+          docker save "$image" | gzip -n > dist/care-labconnect-server-linux-amd64.tar.gz
+          gzip -t dist/care-labconnect-server-linux-amd64.tar.gz
+      - name: Transfer verified release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stable-release-assets
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/care-labconnect-server-linux-amd64.tar.gz
+            dist/labconnect-agent-linux-amd64
+            dist/labconnect-agent-windows-amd64.exe
+            dist/labconnect-agent-linux-amd64.zip
+            dist/labconnect-agent-windows-amd64.zip
+
+  publish:
+    needs: [native, standalone, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stable-release-assets
+          path: release-assets
+      - name: Publish after GitHub verifies every asset digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_stable.py publish "$GITHUB_REF_NAME" --assets release-assets

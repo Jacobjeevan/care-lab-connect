@@ -83,3 +83,5 @@ To upgrade, pause dispatch, back up the local database, deploy the same release 
 Upgrading from standalone 0.2 preserves existing machine settings, raw receipts and mapping history. Existing machines appear as **Legacy configuration** until an approver saves a CARE activity selection for them. Newly bound machines start with an empty selection. Assign each activity to its intended machine before resuming automatic work. [Machine setup and ownership](configure-once.md#connect-and-approve-each-machine)
 
 Hardware qualification remains per exact instrument model, firmware, host mode and direction. [Bench sign-off](bench-signoff.md)
+
+To keep a production Compose installation on the latest patch for its current release line, configure its systemd timer once. [Enable server updates](updates.md#django-server-on-linux-amd64)

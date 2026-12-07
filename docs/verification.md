@@ -1,5 +1,13 @@
 # Standalone software verification
 
+## 0.4.1 instrument catalogue and patch updates
+
+The catalogue check compares the documented directions and assays with the shipped profile manifests. Commercial instrument entries link to published or supplied model-specific evidence. [Machine index](machines.md) · [Manual register](machine-manuals.md)
+
+The update tests exercise stable patch selection, authenticated asset digests, concurrent and interrupted runs, Linux and Windows service replacement and rollback, and registration of the daily schedules. The Compose rehearsal takes a seeded 0.4.0 installation to 0.4.1, checks the saved receipt and database identity, and exercises a pending migration and a failed health check. The release workflow gates publication on the native service and standalone deployment suites. [Native checks](../.github/workflows/agent-native.yml) · [Server checks](../tests/test_update_server.py) · [Release workflow](../.github/workflows/release.yml)
+
+## 0.4.0 standalone clinical qualification
+
 The synthetic lab runs Lab Connect 0.4.0 with its Django HTML console, web API, worker and dedicated PostgreSQL database. Chromium exercises the operator pages with JavaScript disabled. A second PostgreSQL instance backs the pinned, unmodified CARE server. The CARE site uses its ordinary JWT authentication with a non-administrator service account. The independent Go gateway connects outward over TLS to Lab Connect. At the bench, two CBC simulator instances use Ethernet and a chemistry simulator uses a serial pseudoterminal.
 
 | Component | Version or revision |

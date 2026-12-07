@@ -10,10 +10,12 @@ import (
 	"syscall"
 )
 
+var releaseVersion = "dev"
+
 func main() {
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
 	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println("labconnect-agent 1.0.0 contract 1")
+		fmt.Printf("labconnect-agent release %s contract 1\n", releaseVersion)
 		return
 	}
 	if len(os.Args) < 2 || (os.Args[1] != "run" && os.Args[1] != "service" && os.Args[1] != "rotate") {

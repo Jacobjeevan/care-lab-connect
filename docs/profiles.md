@@ -1,13 +1,28 @@
-# Reference instrument profiles, revision 1
+# Instrument profiles
 
-OHC owns the two local wire contracts below. Both are synthetic, ASCII-only instrument interfaces. The model and firmware names refer to the included open-source simulator. No manufacturer implementation guide, analyzer firmware, IHE Connectathon result or CLSI conformance result was supplied. The public IHE LAW overview informed workflow terminology. The local contracts define the exact implemented wire subset. Both reference peers and all synthetic samples were authored independently of gateway device plugins. [IHE Laboratory Analytical Workflow](https://wiki.ihe.net/index.php/Laboratory_Analytical_Workflow_Profile) · [HL7 v2.5.1](https://www.hl7.eu/HL7v2x/v251/std251/hl7.html) · [CLSI LIS01](https://clsi.org/shop/standards/lis01/) · [CLSI LIS02](https://clsi.org/shop/standards/lis02/)
+The machine catalogue lists the instruments and evidence available for each direction. A field report describes the model and host option another laboratory observed. The OHC CBC and chemistry profiles have simulator evidence. [Machine catalogue](machines.md) · [Verification results](verification.md)
 
-| Model and firmware | Transport | Results | Barcode query | Push | Cancel/update after send | Corrections |
-|---|---|---|---|---|---|---|
-| OHC Reference CBC sim-1.0, cbc-hl7-v1 | MLLP over TCP | ORU^R01, durable commit | QBP^Q11 / RSP^K11 | OML^O21 / ORL^O22 | Operator reconciliation | C status, linked review |
-| OHC Reference Chemistry sim-1.0, chem-astm-v1 | Serial, 9600 8N1 | Numbered ENQ session | Unsupported | Unsupported | Unsupported | C status, linked review |
+## Register a model
 
-Capabilities marked `simulated` in the profiles describe the source of model evidence. Actual cross-boundary execution is recorded in [verification.md](verification.md). Neither binding provides hardware evidence. Enable a physical model only for the directions its lab lead signs off. [Bench sign-off](bench-signoff.md) [Instrument interfaces compared with the eGov gateway](gateway-comparison.md)
+Use this record for a proposed catalogue entry covering one exact model or variant, firmware build and host mode. Mark missing details **unknown** and update the entry when evidence arrives.
+
+| Field | Fill in |
+| --- | --- |
+| Instrument | [manufacturer] · [exact model/variant] · [firmware/build] · [host option and mode] |
+| Source | [author/laboratory] · [guide edition or field report] · [date and link] · [what was observed] |
+| Connection | [interface and framing] · [who opens each connection] · [serial settings or TCP roles] |
+| Direction evidence | Repeat for results, barcode query, push/acknowledgement and changes. [direction] · [source and observed behaviour] · [Lab Connect evidence and limits] |
+| Assay | For each assay, enter [source code] · [specimen] · [reported unit] · [measured quantity] · [physical measurement method and source] · [CARE observation/method] |
+| Lab Connect status | [candidate or profile ID and revision] · [driver and tests] · [local bench record per released direction] |
+
+1. **Document the exchange.** Obtain the applicable host guide or an authorized, de-identified exchange. Identify the tube accession, order, message and run identifiers, event times, acknowledgements, retries, and patient versus QC/calibrator indicators for each claimed direction. An external installation report can identify a candidate while its firmware, wire fields or assay method remain unknown. The profile evidence values are `draft`, `simulated` and `bench-verified`. [Profile schema](../profiles/profile.schema.json)
+2. **Register and exercise the driver.** Add the immutable `profiles/<model>-vN.json` with matching integer revision, assay inventory, framing, roles, deadlines and supported capabilities. Register the ID in the standalone profile selector and Go gateway binding validator. Reuse a wire implementation when the observed layout, framing, timing and acknowledgement semantics match. A different dialect requires changes in the applicable gateway transport, Python parser or order renderer, and the schema when its supported values change. Add sourced byte-level fixtures for the directions claimed, including a duplicate, a malformed or incomplete exchange, and loss of the reply where relevant. Verify the exchange across the peer, gateway, Lab Connect and CARE. Refresh the released profile tables with `python scripts/machine_index.py`. [Python loader and messages](../labconnect/protocol/) · [Gateway bindings](../agent/types.go) · [Standalone selector](../standalone/console_setup.py) · [Protocol fixtures and tests](../tests/protocol/) · [Gateway tests](../agent/edge_test.go)
+3. **Map the local assay.** The profile inventory declares instrument code, specimen, unit and flags. Record the physical measurement technique from the instrument documentation or laboratory procedure. In **Machine setup**, review the facility CARE Activity Definition, its specimen, and each observation’s exact unit and method with the lab lead. Confirm a source assay explicitly when a method-specific observation has no approved match. The mapping uses `urn:ohc:lab-connect:<profile-id>` for the source coding system and an empty method value if CARE leaves the method unspecified. If the wire cannot distinguish two clinically different methods for the same source code, leave that ambiguity for review. [Catalogue suggestions](../profiles/reference-clinical-codings.json) · [Mapping implementation](../standalone/activity_config.py) · [Mapping tests](../tests/test_standalone_activity.py)
+4. **Release the site binding.** Bind the local endpoint, approve its activities, and use a labelled commissioning receipt to compare the selected assays with the instrument printout. Record the physical evidence and enable the qualified directions for that machine. At another facility, reuse the released profile and repeat local connection, catalogue and commissioning steps. When firmware, host mode or assay technique changes, review the affected directions and mappings. Use a new immutable revision for changed firmware, wire behaviour or capability qualification. [Bench sign-off form](bench-signoff.md) · [Facility workflow](configure-once.md) · [Second-site example](../profiles/sites/demo-west-activities.json)
+
+## Reference wire contracts
+
+The CBC and chemistry simulators use the ASCII layouts below. The profile manifests define each capability and timeout, the vector files contain exact wire bytes, and the simulator package supplies the independent peers. [CBC profile](../profiles/cbc-hl7-v1.json) · [Chemistry profile](../profiles/chem-astm-v1.json) · [Reference vectors](../tests/protocol/vectors/) · [Reference peers](../simulators/)
 
 ## CBC
 
@@ -42,16 +57,6 @@ L|1|N
 ```
 
 There must be exactly one header, order and terminator, and at least one R. Order field 6 uses the same P/Q/C roles as CBC. Analyte sequence numbers start at 1. R fields 3–10 are the local code prefixed by three carets, source value, unit, reference range, flags, P/F/C status, instrument time and value type. Decimal, comparator, missing, qualitative and timezone rules match the CBC dialect. Duplicate codes in one run fragment require review. A late fragment uses the same run identity, a fresh message identity, and distinct source evidence.
-
-## Authoring and qualifying a profile
-
-1. Obtain an authorized host specification and record its edition, supported firmware, device role, directions, message identity and run identity. Record how QC, calibrators, blanks, repeats and corrections are distinguished. Verify that the site is allowed to retain any example transcripts.
-2. Begin with a new immutable profile ID and integer revision. The Draft 2020-12 schema requires transport roles, direction-specific capability evidence, wire rules, timeouts, identity fields, assay codes, units, specimen codes, flags and order-change semantics. Keep firmware, revision and directions attached to every receipt and assignment. New behaviour requires a distinct revision. [Schema](../profiles/profile.schema.json) · [CBC profile](../profiles/cbc-hl7-v1.json) · [Chemistry profile](../profiles/chem-astm-v1.json)
-3. Select a reviewed Python driver for the declared layout. The existing drivers have fixed record layouts. A new layout or envelope needs a new reviewed driver and peer fixtures. Restrict ordinary setup to declarative catalogs and approved site mappings. Test identifiers, missing values, mixed units, clock offsets, unexpected specimens, no-work and unavailable replies, corruption, fragmentation, frame duplication, name collisions, conflicting run identities and transport loss. Include an independently authored transcript with provenance. [Drivers](../labconnect/protocol) · [Vectors](../tests/protocol/vectors)
-4. Bind the instrument to its connection identity and release profile. Reuse the same profile across sites. `profiles/sites/` contains synthetic facility manifests validated by `validate_site`. A standalone activity manifest binds one local connection and selects the exact CARE activity definitions for its instrument. Older manifests carry explicit order and result approvals. Clinical approval belongs to the facility. The source code systems for these profiles are `urn:ohc:lab-connect:cbc-hl7-v1` and `urn:ohc:lab-connect:chem-astm-v1`. The mapping method is the CARE observation definition’s exact method code, or the empty string if its method is unspecified. Unit strings are UCUM literals. [Site schema](../profiles/site.schema.json) · [East site](../profiles/sites/demo-east.json) · [West site](../profiles/sites/demo-west.json)
-5. Run `python -m unittest discover -s tests/protocol -v`, then the full acceptance command, then the bench sign-off for the actual instrument. Keep field and simulator evidence separately by model, release and direction. For changes, suspend affected devices, stage the new revision, compare results against independent source printouts, approve the new mappings and retain prior versions for historic reads.
-
-The simulator takes a host and port or a serial TTY. It does not import the server parser or order renderer. In the isolated synthetic demo, run `python -m simulators.reference --help` for available exchanges. With a running CBC agent listener, `python -m simulators.reference query --port 24001 --accession DEMO-001` issues the native query. Use the accession, host and port reported by the seed and gateway setup.
 
 ## Onboard the same revision at another facility
 

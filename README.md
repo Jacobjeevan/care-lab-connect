@@ -1,11 +1,8 @@
 # CARE Lab Connect
 
-Lab Connect is a standalone laboratory instrument service. In version 0.4.0, Django serves the staff console as HTML alongside the web API. A background worker and PostgreSQL database track instrument work and preliminary results. A dedicated, facility-scoped CARE service account reads orders and sends preliminary results through stock CARE HTTP APIs. The laboratory keeps its ordinary CARE installation, barcode labels and clinical review workflow.
+Lab Connect is a standalone laboratory instrument service. Django serves the staff console as HTML alongside the web API. A background worker and PostgreSQL database track instrument work and preliminary results. A dedicated, facility-scoped CARE service account reads orders and sends preliminary results through stock CARE HTTP APIs. The laboratory keeps its ordinary CARE installation, barcode labels and clinical review workflow.
 
-| Reference instrument | Transport | Workflows |
-| --- | --- | --- |
-| OHC Reference CBC, sim-1.0 | Synthetic HL7 2.5.1 subset over MLLP/TCP | Scan a tube for its ordered assays, push an order, receive results |
-| OHC Reference Chemistry, sim-1.0 | Synthetic ASTM-style frames over 9600 8N1 serial | Receive results |
+[Machine and method index](docs/machines.md) lists the supported directions, assays, specimens and units for each released profile and the commercial analyzers identified for integration.
 
 ## Connect an existing CARE site
 
@@ -44,3 +41,5 @@ The synthetic lab starts two independent applications. Lab Connect opens at `htt
 [Watch the Django console walkthrough (35 seconds)](evidence/django-console-walkthrough.mp4) · [Verification](docs/verification.md) · [API contract](docs/standalone-contract.md) · [Profile author guide](docs/profiles.md) · [Physical qualification form](docs/bench-signoff.md)
 
 The optional legacy plug-in has its own in-CARE backend, federated interface and deployment instructions. [Legacy installation](docs/install.md)
+
+Production server and gateway operators can enable daily stable patch updates. [Automatic patch updates](docs/updates.md)

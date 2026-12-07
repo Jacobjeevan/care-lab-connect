@@ -1,5 +1,5 @@
 x-runtime: &runtime
-  image: care-labconnect-server:0.4.0
+  image: ${LABCONNECT_SERVER_IMAGE:-care-labconnect-server:0.4.1}
   build:
     context: ../..
     dockerfile: deploy/standalone/Dockerfile

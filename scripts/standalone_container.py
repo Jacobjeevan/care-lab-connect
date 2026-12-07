@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import tempfile
 import time
+import tomllib
 from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import urlencode
@@ -17,7 +18,8 @@ from standalone_smoke_html import LoginPage
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/standalone"
-IMAGE = "care-labconnect-server:0.4.0"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+IMAGE = f"care-labconnect-server:{VERSION}"
 AUTH = "/api/labconnect/v1/auth/"
 
 

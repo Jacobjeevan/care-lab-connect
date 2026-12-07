@@ -1,5 +1,5 @@
 name: Native gateway service
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,15 @@ jobs:
         run: |
           go vet ./...
           go test -count=1 ./...
-          go build -trimpath -buildvcs=false -o ../labconnect-agent.exe .
+          release=$(cat ../deploy/updates/VERSION)
+          next="${release%.*}.$((${release##*.} + 1))"
+          broken="${release%.*}.$((${release##*.} + 2))"
+          go build -ldflags "-X main.releaseVersion=$release" -trimpath -buildvcs=false -o ../labconnect-agent.exe .
+          go build -ldflags "-X main.releaseVersion=$next" -trimpath -buildvcs=false -o ../labconnect-next.exe .
+          go build -ldflags "-X main.releaseVersion=$broken" -trimpath -buildvcs=false -o ../labconnect-broken.exe ../tests/test_update_gateway_failure.go
+      - name: Exercise interrupted updates and deferred services
+        run: python -m unittest tests.test_update_gateway -v
       - name: Install and exercise native service
-        run: python deploy/agent/service_smoke.py ./labconnect-agent.exe
+        run: python deploy/agent/service_smoke.py ./labconnect-agent.exe --update ./labconnect-next.exe ./labconnect-broken.exe
+      - name: Register, inspect and disable the daily update schedule
+        run: python -m tests.standalone_acceptance.schedule_smoke

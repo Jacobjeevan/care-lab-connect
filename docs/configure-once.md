@@ -1,5 +1,7 @@
 # Configure a machine once
 
+Check the [machine and method index](machines.md) for the model, firmware, operations and assays available before binding an instrument.
+
 Choose the CARE activities a machine will perform. For example, assign the facility's complete blood count activity to the haematology analyzer and its chemistry activity to the chemistry analyzer. Once the machines are commissioned and activated, clinicians order the activities in CARE and the laboratory uses its normal tube labels. Lab Connect fetches requests, routes eligible work and returns results to CARE for verification. A routine tube requires no action in the Lab Connect console.
 
 [Watch the Django console walkthrough (35 seconds)](../evidence/django-console-walkthrough.mp4)
