@@ -30,7 +30,8 @@
     "driver": {
       "enum": [
         "lc-hl7-2.5.1",
-        "lc-astm-serial"
+        "lc-astm-serial",
+        "adx-hl7-2.3.1"
       ]
     },
     "transport": {
@@ -284,6 +285,60 @@
         "max_message_bytes"
       ]
     },
+    "hl7": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ADX HL7 v2.3.1 family: where this model puts the sample ID, which OBX are not results, and how it asks for work.",
+      "properties": {
+        "sample_field": {
+          "enum": [
+            "OBR-2",
+            "OBR-3"
+          ]
+        },
+        "specimen": {
+          "type": "string",
+          "minLength": 1
+        },
+        "not_results": {
+          "type": "string",
+          "minLength": 1,
+          "format": "regex"
+        },
+        "worklist": {
+          "enum": [
+            "none",
+            "orm-o01"
+          ]
+        },
+        "order_item": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sample_field",
+        "specimen",
+        "not_results",
+        "worklist"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "worklist": {
+                "const": "orm-o01"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "order_item"
+            ]
+          }
+        }
+      ]
+    },
     "assays": {
       "type": "array",
       "minItems": 1,
@@ -305,6 +360,15 @@
             "minLength": 1
           },
           "flags": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "source_codes": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
@@ -372,5 +436,37 @@
     "wire",
     "assays",
     "orders"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "driver": {
+            "const": "adx-hl7-2.3.1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "hl7"
+        ],
+        "properties": {
+          "assays": {
+            "items": {
+              "required": [
+                "source_codes"
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "hl7"
+          ]
+        }
+      }
+    }
   ]
 }

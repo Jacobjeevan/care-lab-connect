@@ -55,10 +55,14 @@ func (d device) validate() error {
 		return errIdentity
 	}
 	c := d.Connection
-	switch d.Profile {
-	case "cbc-hl7-v1":
+	profile := d.Profile
+	if d.adx() {
+		profile = "adx"
+	}
+	switch profile {
+	case "cbc-hl7-v1", "adx":
 		_, _, e := net.SplitHostPort(c.Listen)
-		if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil {
+		if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || d.adx() && d.can("push") {
 			return errIdentity
 		}
 		if d.can("push") {

@@ -1,8 +1,9 @@
-"""Clinical and worklist semantics for the two OHC synthetic reference drivers."""
+"""Clinical and worklist semantics for the OHC reference drivers and the ADX HL7 family."""
 
 import re
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import lru_cache
 
 from .catalog import ProtocolError, get_profile
 
@@ -212,14 +213,146 @@ def _chem_result(wire):
     )
 
 
+# ADX HL7 v2.3.1 family (ADX-HEME-340 first). Shared here: MLLP framing, MSH checks,
+# OBX parsing and the ORM^O01/ORR^O02 worklist. Per model, in the profile's "hl7" block
+# and each assay's source_codes: where the sample ID is, which OBX are not results, and
+# the names or codes each assay arrives under (plain "Lymph#" or coded "731-0^LYM#^LN").
+@lru_cache(maxsize=16)
+def _adx_model(profile):
+    cfg = get_profile(profile)
+    codes = {
+        alias.upper().replace(" ", ""): a["code"]
+        for a in cfg["assays"]
+        for alias in a["source_codes"]
+    }
+    return cfg["hl7"], codes, re.compile(cfg["hl7"]["not_results"])
+
+
+def _adx_records(wire):
+    if (
+        not isinstance(wire, bytes)
+        or len(wire) > _MAX
+        or not wire.startswith(b"\x0b")
+        or not wire.endswith(b"\x1c\r")
+    ):
+        raise ProtocolError("invalid_mllp")
+    try:
+        # MSH-18 UNICODE means UTF-8; the last segment's CR before FS is optional in practice.
+        text = wire[1:-2].decode("utf-8").removesuffix("\r")
+    except UnicodeDecodeError as exc:
+        raise ProtocolError("invalid_record_encoding") from exc
+    if re.search(r"[\x00-\x0c\x0e-\x1f\x7f]", text):
+        raise ProtocolError("invalid_record_encoding")
+    return [line.split("|") for line in text.split("\r")]
+
+
+def _adx_header(row, kind):
+    if (
+        len(row) < 12
+        or row[:2] != ["MSH", "^~\\&"]
+        or row[8] != kind
+        or row[10] not in {"P", "Q"}
+        or row[11] != "2.3.1"
+    ):
+        raise ProtocolError("unsupported_header")
+    return _id(row[9]), row[10]
+
+
+def _field(row, index):
+    return row[index].split("^")[0].strip() if len(row) > index else ""
+
+
+def _adx_analyte(row, time, codes):
+    row = row + [""] * (15 - len(row))
+    key = _field(row, 3).upper().replace(" ", "")
+    # shortcut: unknown names are made identifier-safe for review; add them to the profile's source_codes once seen on a bench.
+    code = (
+        codes.get(key)
+        or re.sub(
+            r"[^A-Za-z0-9_.:/-]", "_", key.replace("#", "_N").replace("%", "_PER")
+        )[:96]
+    )
+    raw = row[5]
+    kind = "NM" if raw == "" or _NUMBER.fullmatch(raw) else "ST"
+    # Unit spelling only, no value change: UCUM writes 10*9/L, and 1 um^3 is exactly 1 fL.
+    unit = re.sub(r"^10\^([0-9]+)/", r"10*\1/", row[6].strip())
+    unit = "fL" if unit in {"um^3", "um3"} else unit
+    obx_time = row[14] or time
+    return _analyte(code, raw, unit, row[7], row[8], row[11], obx_time, kind)
+
+
+def _adx_result(profile, wire):
+    hl7, codes, not_result = _adx_model(profile)
+    rows = _adx_records(wire)
+    msg, role = _adx_header(rows[0], "ORU^R01")
+    at = [i for i, r in enumerate(rows) if r[0] == "OBR"]
+    if len(at) != 1:
+        raise ProtocolError("invalid_oru_layout")
+    obr = rows[at[0]] + [""] * 8
+    accession = _field(obr, int(hl7["sample_field"].removeprefix("OBR-")))
+    # Short TS forms are legal HL7 but not an exact instant; keep them out of instrument_time.
+    tested = obr[7] if re.fullmatch(r"[0-9]{14}", obr[7]) else ""
+    analytes = [
+        _adx_analyte(r, tested, codes)
+        for r in rows[at[0] + 1 :]
+        if r[0] == "OBX"
+        and len(r) > 3
+        and r[2] == "NM"
+        and not not_result.search(r[3].upper().replace(" ", ""))
+    ]
+    run_id = f"{accession}:{tested}" if tested else accession
+    # MSH-10 is a small counter that can restart; MSH-7 keeps distinct messages distinct.
+    sent = re.sub(r"[^0-9]", "", rows[0][6])
+    message_id = f"{msg}.{sent}" if sent else msg
+    return _run(message_id, run_id, accession, hl7["specimen"], role, analytes, "")
+
+
+def _adx_query(wire):
+    rows = _adx_records(wire)
+    msg, role = _adx_header(rows[0], "ORM^O01")
+    orc = [r for r in rows if r[0] == "ORC"]
+    if role != "P" or len(orc) != 1:
+        raise ProtocolError("invalid_query_layout")
+    accession = _field(orc[0], 3) or _field(orc[0], 2)
+    return dict(accession=_id(accession), query_id=msg, message_id=msg)
+
+
+def _adx_query_response(cfg, query, work, status):
+    msg = _id(query["message_id"])
+    accession = _id(query["accession"])
+    _work_rows(cfg, work, accession)  # validates scope and assay qualification
+    # One panel per tube: ORR carries the tube and the model's order item, not per-assay rows.
+    rows = [f"MSA|AA|{msg}"] if status == "ok" else [f"MSA|AE|{msg}"]
+    if status == "ok":
+        rows += [
+            f"ORC|AF|{accession}|{accession}",
+            f"OBR|1|{accession}|{accession}|{cfg['hl7']['order_item']}",
+        ]
+    time = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime(
+        "%Y%m%d%H%M%S"
+    )
+    header = f"MSH|^~\\&|LIS||||{time}||ORR^O02|{msg}|P|2.3.1||||||UNICODE"
+    out = b"\x0b" + "\r".join([header, *rows]).encode("utf-8") + b"\r\x1c\r"
+    if len(out) > _MAX:
+        raise ProtocolError("too_many_work_items")
+    return out
+
+
 def parse_result(profile, wire):
     driver = get_profile(profile)["driver"]
-    return (_hl7_result if driver == "lc-hl7-2.5.1" else _chem_result)(wire)
+    if driver == "adx-hl7-2.3.1":
+        return _adx_result(profile, wire)
+    return {"lc-hl7-2.5.1": _hl7_result}.get(driver, _chem_result)(wire)
 
 
 def parse_query(profile, wire):
-    if not get_profile(profile)["capabilities"]["query"]["supported"]:
+    cfg = get_profile(profile)
+    if not cfg["capabilities"]["query"]["supported"]:
         raise ProtocolError("query_unsupported")
+    if cfg["driver"] == "adx-hl7-2.3.1":
+        if cfg["hl7"]["worklist"] != "orm-o01":
+            raise ProtocolError("query_unsupported")
+        return _adx_query(wire)
     rows = _mllp(wire)
     if len(rows) != 2 or len(rows[1]) != 4 or rows[1][:2] != ["QPD", "LC-WORK"]:
         raise ProtocolError("invalid_query_layout")
@@ -291,6 +424,8 @@ def render_query_response(profile, query, work, status):
         raise ProtocolError("invalid_query_response")
     if (status == "ok") != bool(work):
         raise ProtocolError("inconsistent_query_status")
+    if cfg["driver"] == "adx-hl7-2.3.1":
+        return _adx_query_response(cfg, query, work, status)
     msg, qid = _id(query["message_id"]), _id(query["query_id"])
     unavailable = status == "unavailable"
     qak = {"ok": "OK", "empty": "NF", "unknown": "NF", "unavailable": "AE"}[status]

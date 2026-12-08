@@ -97,9 +97,32 @@ func correlated(wire []byte, kind, control string) (string, error) {
 	}
 	return "", errEnvelope
 }
-func (a *agent) query(ctx context.Context, d device, c net.Conn, wire []byte, id string) error {
+
+// cbcReply checks the server's RSP^K11 and gives the outage reply.
+func cbcReply(wire []byte, id string) (func([]byte) bool, []byte) {
 	q := qid(wire)
 	if q == "" {
+		return nil, nil
+	}
+	valid := func(w []byte) bool {
+		if _, e := correlated(w, "RSP^K11", id); e != nil {
+			return false
+		}
+		rows := bytes.Split(w, []byte{13})
+		if len(rows) < 4 {
+			return false
+		}
+		qak := strings.Split(string(rows[2]), "|")
+		return len(qak) == 3 && qak[0] == "QAK" && qak[1] == q
+	}
+	return valid, controlMessage("RSP^K11", id, "MSA|AE|"+id, "QAK|"+q+"|AE", "ERR|||207^UNAVAILABLE")
+}
+func (a *agent) query(ctx context.Context, d device, c net.Conn, wire []byte, id string) error {
+	valid, outage := cbcReply(wire, id)
+	if d.adx() {
+		valid, outage = adxReply(id)
+	}
+	if valid == nil {
 		return errEnvelope
 	}
 	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -114,18 +137,9 @@ func (a *agent) query(ctx context.Context, d device, c net.Conn, wire []byte, id
 	} else {
 		e = a.api(tctx, "query", map[string]any{"device_id": d.ID, "wire_b64": wire}, &answer)
 	}
-	okResult := false
-	if e == nil {
-		_, e = correlated(answer.Wire, "RSP^K11", id)
-		rows := bytes.Split(answer.Wire, []byte{13})
-		if e == nil && len(rows) >= 4 {
-			qak := strings.Split(string(rows[2]), "|")
-			okResult = len(qak) == 3 && qak[0] == "QAK" && qak[1] == q
-		}
-	}
-	if !okResult {
+	if e != nil || !valid(answer.Wire) {
 		a.issue(d.ID, "query_unavailable")
-		return writeAll(c, controlMessage("RSP^K11", id, "MSA|AE|"+id, "QAK|"+q+"|AE", "ERR|||207^UNAVAILABLE"))
+		return writeAll(c, outage)
 	}
 	var active []delivery
 	for _, item := range answer.Deliveries {
@@ -166,13 +180,27 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 	r := bufio.NewReader(c)
 	for ctx.Err() == nil {
 		c.SetReadDeadline(time.Time{})
-		if _, e := r.Peek(1); e != nil {
+		p, e := r.Peek(1)
+		if e != nil {
 			return e
+		}
+		if d.adx() && p[0] != 11 {
+			// ADX analyzers send a 0x02 heartbeat every 3 s between frames.
+			_, _ = r.Discard(1)
+			continue
 		}
 		c.SetReadDeadline(time.Now().Add(responseTimeout))
 		wire, e := readMLLP(r)
 		if e != nil {
 			return e
+		}
+		if d.adx() {
+			c.SetWriteDeadline(time.Now().Add(responseTimeout))
+			if e = a.adxExchange(ctx, d, c, wire); e != nil {
+				return e
+			}
+			a.seen(d.ID)
+			continue
 		}
 		h, e := envelope(wire)
 		if e != nil {
