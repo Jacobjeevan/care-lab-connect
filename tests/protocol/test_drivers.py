@@ -1,14 +1,19 @@
+import re
 import unittest
+from importlib.resources import files
 
 from labconnect.protocol import ProtocolError, get_profile, parse_query
 from labconnect.protocol.drivers import Driver, driver_names, get_driver
 
 
 class DriverRegistryTests(unittest.TestCase):
-    def test_every_reference_profile_resolves_to_a_registered_driver(self):
-        self.assertEqual(driver_names(), ["lc-astm-serial", "lc-hl7-2.5.1"])
-        for profile in ("cbc-hl7-v1", "chem-astm-v1"):
-            self.assertIn(get_profile(profile)["driver"], driver_names())
+    def test_every_profile_loads_with_a_registered_driver(self):
+        self.assertTrue({"lc-astm-serial", "lc-hl7-2.5.1"} <= set(driver_names()))
+        for path in files("profiles").iterdir():
+            if re.fullmatch(r"[a-z0-9-]+-v[0-9]+\.json", path.name):
+                with self.subTest(path.name):
+                    profile = get_profile(path.name.removesuffix(".json"))
+                    self.assertIn(profile["driver"], driver_names())
 
     def test_unknown_driver_is_a_protocol_error(self):
         with self.assertRaisesRegex(ProtocolError, "unknown_driver"):
