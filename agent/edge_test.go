@@ -427,3 +427,29 @@ func TestADXRejectsPush(t *testing.T) {
 		t.Fatal("340 has no push direction")
 	}
 }
+func TestADXAutochemAckAndQueryNotFound(t *testing.T) {
+	d := adxPeer()
+	d.Profile, d.Capabilities = "adx-autochem-200-v1", []string{"results"}
+	for _, tc := range []struct{ vector, want string }{
+		{"result", "|ACK^R01|1|P|2.3.1||||||UNICODE\rMSA|AA|1|Message Accepted|||0\r"},
+		{"qc", "MSA|AA|2|Message Accepted|||0\r"},
+		{"query", "|QCK^Q02|4|P|2.3.1||||||UNICODE\rMSA|AA|4|Message Accepted|||0\rERR|0\rQAK|SR|NF\r\x1c\r"},
+	} {
+		a := &agent{store: storage(t), health: map[string]heartbeat{}, active: map[string]int{}}
+		c, up := net.Pipe()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- a.session(ctx, d, up) }()
+		_ = c.SetDeadline(time.Now().Add(time.Second))
+		if _, e := c.Write([]byte(vectors(t, "adx-autochem-200")[tc.vector])); e != nil {
+			t.Fatal(e)
+		}
+		reply, e := readMLLP(bufio.NewReader(c))
+		if e != nil || !bytes.Contains(reply, []byte(tc.want)) {
+			t.Fatalf("%s: reply %q, %v", tc.vector, reply, e)
+		}
+		c.Close()
+		cancel()
+		<-done
+	}
+}
