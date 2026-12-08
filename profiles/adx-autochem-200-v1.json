@@ -65,7 +65,7 @@
     "sample_field": "OBR-2",
     "specimen_field": "OBR-15",
     "specimens": {
-      "Serum": "SERUM",
+      "Serum": "SER",
       "Whole Blood": "LP15247-7"
     },
     "kind_field": "MSH-16",
@@ -76,7 +76,7 @@
     {
       "code": "ALB",
       "unit": "g/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -89,7 +89,7 @@
     {
       "code": "ALP",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -102,7 +102,7 @@
     {
       "code": "ALT",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -115,7 +115,7 @@
     {
       "code": "AMY",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -128,7 +128,7 @@
     {
       "code": "AST",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -141,7 +141,7 @@
     {
       "code": "BIL_D",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -154,7 +154,7 @@
     {
       "code": "BIL_T",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -167,7 +167,7 @@
     {
       "code": "CA",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -180,7 +180,7 @@
     {
       "code": "CHOL",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -193,7 +193,7 @@
     {
       "code": "CREA",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -206,7 +206,7 @@
     {
       "code": "CRP",
       "unit": "mg/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -219,7 +219,7 @@
     {
       "code": "GLU",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -245,7 +245,7 @@
     {
       "code": "HDL",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -258,7 +258,7 @@
     {
       "code": "LDL",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -271,7 +271,7 @@
     {
       "code": "LIP",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -284,7 +284,7 @@
     {
       "code": "NA",
       "unit": "mmol/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -297,7 +297,7 @@
     {
       "code": "PHOS",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -310,7 +310,7 @@
     {
       "code": "K",
       "unit": "mmol/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -323,7 +323,7 @@
     {
       "code": "RF",
       "unit": "IU/mL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -336,7 +336,7 @@
     {
       "code": "TRIG",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -349,7 +349,7 @@
     {
       "code": "TP",
       "unit": "g/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -362,7 +362,7 @@
     {
       "code": "UA",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -375,7 +375,7 @@
     {
       "code": "UREA",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -388,7 +388,7 @@
     {
       "code": "ASO",
       "unit": "IU/mL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -401,7 +401,7 @@
     {
       "code": "CREA_2R",
       "unit": "mg/dL",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",
@@ -414,7 +414,7 @@
     {
       "code": "GGT",
       "unit": "U/L",
-      "specimen": "SERUM",
+      "specimen": "SER",
       "flags": [
         "N",
         "H",

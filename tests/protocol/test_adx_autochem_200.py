@@ -30,7 +30,7 @@ class AdxAutochem200Tests(unittest.TestCase):
         run = parse_result(AC, V["result"])
         self.assertEqual(
             (run["accession"], run["run_id"], run["sample_kind"], run["specimen_type"]),
-            ("AC1001", "AC1001:20261208105253", "patient", "SERUM"),
+            ("AC1001", "AC1001:20261208105253", "patient", "SER"),
         )
         self.assertEqual(run["message_id"], "1.20261208110202")
         got = analytes(run)
