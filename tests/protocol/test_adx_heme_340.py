@@ -21,7 +21,7 @@ V = {
     if k != "provenance"
 }
 WORK = [
-    dict(work_id="w1", version=1, order_code=c, specimen_type="EDTA", accession="1960")
+    dict(work_id="w1", version=1, order_code=c, specimen_type="LP15247-7", accession="1960")
     for c in ("WBC", "HGB")
 ]
 
