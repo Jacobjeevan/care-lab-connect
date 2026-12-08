@@ -107,6 +107,8 @@ def _adxanalyte(row, time, codes):
     # Unit spelling only, no value change: UCUM writes 10*9/L, and 1 um^3 is exactly 1 fL.
     unit = re.sub(r"^10\^([0-9]+)/", r"10*\1/", row[6].strip())
     unit = "fL" if unit in {"um^3", "um3"} else unit
+    # UCUM is case-sensitive: the AutoChem writes deciliter as "dl", UCUM as "dL".
+    unit = re.sub(r"/dl$", "/dL", unit)
     obx_time = row[14] or time
     return analyte(code, raw, unit, row[7], row[8], row[11], obx_time, kind)
 

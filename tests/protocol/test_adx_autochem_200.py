@@ -46,6 +46,11 @@ class AdxAutochem200Tests(unittest.TestCase):
         for code, a in got.items():
             self.assertEqual(units[(code, run["specimen_type"])], a["unit"])
 
+    def test_lowercase_deciliter_is_ucum(self):
+        # Field capture 2026-12-08: the AutoChem sends "mg/dl" and "g/dl".
+        wire = V["result"].replace(b"|mg/dL|", b"|mg/dl|")
+        self.assertEqual(analytes(parse_result(AC, wire))["CREA"]["unit"], "mg/dL")
+
     def test_site_code_table(self):
         # The Test Code On LIS table photographed on 2026-12-08: codes 1..27, unique.
         codes = [c for a in get_profile(AC)["assays"] for c in a["source_codes"]]
