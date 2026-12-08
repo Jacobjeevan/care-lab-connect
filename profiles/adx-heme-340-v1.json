@@ -61,7 +61,7 @@
     "max_frame_data": 1048576,
     "max_message_bytes": 1048576
   },
-  "hl7": {
+  "driver_config": {
     "sample_field": "OBR-3",
     "specimen": "EDTA",
     "not_results": "LINE|HISTOGRAM|SCATTERGRAM|^(?:15[0-9]{3}|30525-0|32207-3|8080-0|8081-1|PDW|NLR|PLR)(?:\\^|$)",

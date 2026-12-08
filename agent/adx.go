@@ -12,10 +12,26 @@ import (
 // ADX HL7 v2.3.1 family over MLLP, per the vendor HL7 interface manuals. The gateway
 // only frames, ACKs and relays; each model's codes live in its profile on the server.
 // A new model that uses ORU^R01 and ORM^O01 and dials the gateway needs only its profile
-// ID here.
-var adxProfiles = map[string]bool{"adx-heme-340-v1": true}
+// ID in register below.
+type adxHL7 struct{}
 
-func (d device) adx() bool { return adxProfiles[d.Profile] }
+func init() { register(adxHL7{}, "adx-heme-340-v1") }
+
+// The analyzer dials in for results and worklist queries; it has no push direction.
+func (adxHL7) check(d device) error {
+	c := d.Connection
+	_, _, e := net.SplitHostPort(c.Listen)
+	if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || d.can("push") {
+		return errIdentity
+	}
+	return nil
+}
+
+func (adxHL7) serve(ctx context.Context, a *agent, d device) error { return a.listen(ctx, d) }
+
+// ADX analyzers send a 0x02 heartbeat every 3 s between frames; any byte before a frame's
+// VT is dropped, as in the field-tested gateway.
+func (adxHL7) heartbeat(b byte) bool { return b != 11 }
 
 var ist = time.FixedZone("+0530", 19800)
 
@@ -41,7 +57,7 @@ func adxMessage(kind, id, processing string, segments ...string) []byte {
 	return []byte("\x0b" + header + "\r" + strings.Join(segments, "\r") + "\r\x1c\r")
 }
 
-func (a *agent) adxExchange(ctx context.Context, d device, c net.Conn, wire []byte) error {
+func (adxHL7) exchange(ctx context.Context, a *agent, d device, c net.Conn, wire []byte) error {
 	h, e := adxEnvelope(wire)
 	if e != nil {
 		return e
@@ -69,8 +85,8 @@ func (a *agent) adxExchange(ctx context.Context, d device, c net.Conn, wire []by
 	return errEnvelope
 }
 
-// adxReply checks the server's ORR^O02 and gives the outage reply.
-func adxReply(id string) (func([]byte) bool, []byte) {
+// reply checks the server's ORR^O02 and gives the outage reply.
+func (adxHL7) reply(_ []byte, id string) (func([]byte) bool, []byte) {
 	valid := func(w []byte) bool {
 		h, e := adxEnvelope(w)
 		rows := bytes.Split(w, []byte{13})

@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"net"
 	"time"
 )
 
@@ -51,34 +50,11 @@ func (d device) active() bool {
 }
 
 func (d device) validate() error {
-	if d.ID == "" {
+	g, ok := d.driver()
+	if d.ID == "" || !ok {
 		return errIdentity
 	}
-	c := d.Connection
-	profile := d.Profile
-	if d.adx() {
-		profile = "adx"
-	}
-	switch profile {
-	case "cbc-hl7-v1", "adx":
-		_, _, e := net.SplitHostPort(c.Listen)
-		if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || d.adx() && d.can("push") {
-			return errIdentity
-		}
-		if d.can("push") {
-			host, _, e := net.SplitHostPort(c.PushAddress)
-			if e != nil || !net.ParseIP(host).Equal(net.ParseIP(c.PeerIP)) {
-				return errIdentity
-			}
-		}
-	case "chem-astm-v1":
-		if c.Transport != "astm-serial" || c.Port == "" || c.Baud != 9600 || d.can("query") || d.can("push") {
-			return errIdentity
-		}
-	default:
-		return errIdentity
-	}
-	return nil
+	return g.check(d)
 }
 
 type configuration struct {

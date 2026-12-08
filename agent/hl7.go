@@ -97,31 +97,13 @@ func correlated(wire []byte, kind, control string) (string, error) {
 	}
 	return "", errEnvelope
 }
-
-// cbcReply checks the server's RSP^K11 and gives the outage reply.
-func cbcReply(wire []byte, id string) (func([]byte) bool, []byte) {
-	q := qid(wire)
-	if q == "" {
-		return nil, nil
-	}
-	valid := func(w []byte) bool {
-		if _, e := correlated(w, "RSP^K11", id); e != nil {
-			return false
-		}
-		rows := bytes.Split(w, []byte{13})
-		if len(rows) < 4 {
-			return false
-		}
-		qak := strings.Split(string(rows[2]), "|")
-		return len(qak) == 3 && qak[0] == "QAK" && qak[1] == q
-	}
-	return valid, controlMessage("RSP^K11", id, "MSA|AE|"+id, "QAK|"+q+"|AE", "ERR|||207^UNAVAILABLE")
-}
 func (a *agent) query(ctx context.Context, d device, c net.Conn, wire []byte, id string) error {
-	valid, outage := cbcReply(wire, id)
-	if d.adx() {
-		valid, outage = adxReply(id)
+	g, ok := d.driver()
+	m, mllp := g.(mllpDriver)
+	if !ok || !mllp {
+		return errBoundary
 	}
+	valid, outage := m.reply(wire, id)
 	if valid == nil {
 		return errEnvelope
 	}
@@ -173,6 +155,11 @@ func (a *agent) query(ctx context.Context, d device, c net.Conn, wire []byte, id
 }
 func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 	defer c.Close()
+	g, ok := d.driver()
+	m, mllp := g.(mllpDriver)
+	if !ok || !mllp {
+		return errBoundary
+	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	a.connected(d.ID, true)
@@ -184,8 +171,7 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 		if e != nil {
 			return e
 		}
-		if d.adx() && p[0] != 11 {
-			// ADX analyzers send a 0x02 heartbeat every 3 s between frames.
+		if h, ok := m.(heartbeater); ok && h.heartbeat(p[0]) {
 			_, _ = r.Discard(1)
 			continue
 		}
@@ -194,44 +180,9 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 		if e != nil {
 			return e
 		}
-		if d.adx() {
-			c.SetWriteDeadline(time.Now().Add(responseTimeout))
-			if e = a.adxExchange(ctx, d, c, wire); e != nil {
-				return e
-			}
-			a.seen(d.ID)
-			continue
-		}
-		h, e := envelope(wire)
-		if e != nil {
-			return e
-		}
 		c.SetWriteDeadline(time.Now().Add(responseTimeout))
-		switch h[8] {
-		case "ORU^R01":
-			if h[14] != "AL" || h[15] != "NE" || !d.can("results") {
-				return errEnvelope
-			}
-			code := "CA"
-			if e = a.store.capture(d, wire, "mllp_commit"); e != nil {
-				code = "CE"
-				a.issue(d.ID, "local_custody_failed")
-			}
-			if w := writeAll(c, controlMessage("ACK^R01", h[9], "MSA|"+code+"|"+h[9])); w != nil {
-				return w
-			}
-			if e != nil {
-				return e
-			}
-		case "QBP^Q11":
-			if h[14] != "NE" || h[15] != "AL" {
-				return errEnvelope
-			}
-			if e := a.query(ctx, d, c, wire, h[9]); e != nil {
-				return e
-			}
-		default:
-			return errEnvelope
+		if e := m.exchange(ctx, a, d, c, wire); e != nil {
+			return e
 		}
 		a.seen(d.ID)
 	}

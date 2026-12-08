@@ -97,7 +97,7 @@ class AdxHeme340Tests(unittest.TestCase):
         # A sibling model that puts the barcode in OBR-2 and calls WBC "WBC#".
         other = get_profile(ADX)
         other.update(id="adx-other-v1")
-        other["hl7"].update(sample_field="OBR-2", specimen="SERUM")
+        other["driver_config"].update(sample_field="OBR-2", specimen="SERUM")
         other["assays"][0]["source_codes"] = ["WBC#"]
         wire = V["field"].replace(b"|6690-2^WBC^LN|", b"|WBC#|", 1)
         obr = next(r for r in wire.split(b"\r") if r.startswith(b"OBR|"))
