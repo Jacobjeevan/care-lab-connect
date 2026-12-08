@@ -7,7 +7,7 @@ OML^O21 -> ORL^O22. See docs/profiles.md "CBC" for the wire contract.
 from datetime import UTC, datetime
 
 from ..catalog import ProtocolError
-from ..common import MAX_WIRE, analyte, identifier, mllp, run
+from ..common import MAX_WIRE, analyte, identifier, mllp, run, work_items
 from . import Driver, register
 
 
@@ -83,40 +83,11 @@ def _output(kind, control, segments, commit="NE", app="NE"):
     return out
 
 
-def _work_rows(profile, work, accession):
-    qualified = {(a["code"], a["specimen"]) for a in profile["assays"]}
-    seen = set()
-    revisions: dict[str, str] = {}
-    rows = []
-    for w in work:
-        version = w["version"]
-        if type(version) is not int or version <= 0 or w["accession"] != accession:
-            raise ProtocolError("invalid_assignment_version_or_scope")
-        key = (
-            identifier(str(w["work_id"])),
-            str(version),
-            identifier(w["order_code"]),
-            identifier(w["specimen_type"]),
-        )
-        if key in seen or key[2:] not in qualified:
-            raise ProtocolError("duplicate_or_unqualified_order")
-        if revisions.setdefault(key[0], key[1]) != key[1]:
-            raise ProtocolError("mixed_work_revisions")
-        seen.add(key)
-        rows.append(["ZWO", *key])
-    return rows
+def _work_rows(cfg, work, accession):
+    return [["ZWO", *item] for item in work_items(cfg, work, accession)]
 
 
 def _render_query_response(cfg, query, work, status):
-    if status not in {
-        "ok",
-        "empty",
-        "unknown",
-        "unavailable",
-    }:
-        raise ProtocolError("invalid_query_response")
-    if (status == "ok") != bool(work):
-        raise ProtocolError("inconsistent_query_status")
     msg, qid = identifier(query["message_id"]), identifier(query["query_id"])
     unavailable = status == "unavailable"
     qak = {"ok": "OK", "empty": "NF", "unknown": "NF", "unavailable": "AE"}[status]

@@ -146,3 +146,28 @@ def astm_payload(wire):
 
 
 ASTM_FRAME = re.compile(rb"\x02([0-7])([ -~\r]{1,240})([\x17\x03])([A-F0-9]{2})\r\n")
+
+
+def work_items(profile, work, accession):
+    """Validated (work_id, revision, order code, specimen) for one tube's assignments."""
+    qualified = {(a["code"], a["specimen"]) for a in profile["assays"]}
+    seen = set()
+    revisions: dict[str, str] = {}
+    items = []
+    for w in work:
+        version = w["version"]
+        if type(version) is not int or version <= 0 or w["accession"] != accession:
+            raise ProtocolError("invalid_assignment_version_or_scope")
+        key = (
+            identifier(str(w["work_id"])),
+            str(version),
+            identifier(w["order_code"]),
+            identifier(w["specimen_type"]),
+        )
+        if key in seen or key[2:] not in qualified:
+            raise ProtocolError("duplicate_or_unqualified_order")
+        if revisions.setdefault(key[0], key[1]) != key[1]:
+            raise ProtocolError("mixed_work_revisions")
+        seen.add(key)
+        items.append(key)
+    return items

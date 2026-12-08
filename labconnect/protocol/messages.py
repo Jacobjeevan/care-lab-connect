@@ -27,8 +27,15 @@ def parse_query(profile, wire):
 
 def render_query_response(profile, query, work, status):
     cfg, driver = _load(profile)
-    if not cfg["capabilities"]["query"]["supported"]:
+    if not cfg["capabilities"]["query"]["supported"] or status not in {
+        "ok",
+        "empty",
+        "unknown",
+        "unavailable",
+    }:
         raise ProtocolError("invalid_query_response")
+    if (status == "ok") != bool(work):
+        raise ProtocolError("inconsistent_query_status")
     return driver.render_query_response(cfg, query, work, status)
 
 
