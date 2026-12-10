@@ -1,0 +1,79 @@
+# Lab Connect on one Windows lab PC
+
+Everything runs on this PC: the server (in Docker), local HTTPS at `https://localhost`, and the gateway that talks to the analyzer.
+
+## Before you start
+
+- Windows 10/11 64-bit, admin account, virtualization enabled in BIOS, internet access.
+- A static IP on this PC (Settings > Network & internet > Ethernet > IP assignment > Edit > Manual). Use the LIS IP set on the analyzer, and copy the current gateway and DNS from `ipconfig /all` so internet keeps working.
+- A CARE instance on a recent `develop` build. CARE 3.0.x has no lab APIs and will not work.
+- CARE API URL and CARE website URL: scheme and host only, no `/api`.
+- A CARE **service account** (see below).
+- Docker Desktop is free only for small organisations (under 250 staff and under USD 10M revenue), education and personal use. Check this applies before installing.
+
+## CARE service account
+
+1. In CARE, open the facility organization > **Service Accounts** > **Add Service Account**. This form sets no password: a CARE admin sets one with `python manage.py changepassword <username>` on the CARE server (or creates the account with `POST /api/v1/users/`, `is_service_account: true` and a `password`).
+2. **Service Accounts** > **Link Service Account**: assign a facility role with `can_read_activity_definition`, `can_read_specimen_definition`, `can_read_observation_definition`, `can_read_service_request`, `can_read_specimen`, `can_view_clinical_data`, `can_read_diagnostic_report`, `can_write_diagnostic_report`, `can_list_facility_locations`.
+
+2-setup checks these grants and names any that are missing.
+
+## Install
+
+1. Extract this ZIP anywhere, for example `C:\LabConnectSetup`.
+2. Double-click **1-prepare**. Accept the admin prompt. It installs WSL, Docker Desktop, Caddy and Python, skipping any already installed. The Docker download is several hundred MB with no progress shown; its installer window opens when it finishes. Restart when asked.
+3. After the restart, sign in, open **Docker Desktop** once and accept its terms. Wait until it no longer says "Starting the Docker Engine".
+4. Double-click **2-setup**. Answer the prompts:
+   - Public Lab Connect URL: exactly `https://localhost` (not the CARE URL)
+   - CARE API URL, CARE website URL, service account, facility and order locations.
+   - A console username and password (default `supervisor`).
+   - Gateway name, then the console password again.
+   - The analyzer port (ADX-340: `2575`).
+5. The console opens at `https://localhost`.
+
+If 2-setup fails, fix the reported problem and run it again. Finished steps are skipped.
+
+If double-clicking does nothing or closes at once, run the scripts from an admin PowerShell in this folder:
+
+```powershell
+Get-ChildItem -Recurse | Unblock-File
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\prepare.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+## If Docker is stuck on "Starting the Docker Engine"
+
+1. Task Manager > Performance > CPU must show **Virtualization: Enabled**. If not, enable Intel VT-x / AMD SVM in the BIOS.
+2. Admin PowerShell: `wsl --update`, then `wsl --shutdown`. Quit Docker Desktop from the tray and open it again. `wsl -l -v` should show `docker-desktop` Running, version 2.
+3. Docker Desktop > bug icon (Troubleshoot) > **Clean / Purge data**.
+4. Turn off any VPN, proxy or strict antivirus while it starts.
+5. Still stuck: `Get-Content "$env:LOCALAPPDATA\Docker\log\host\com.docker.backend.exe.log" -Tail 40` shows why.
+
+## Add the analyzer (in the console)
+
+1. Open the gateway and add a machine with profile `adx-heme-340-v1`.
+2. Listen on `0.0.0.0:2575`. Leave push off.
+3. Peer IP: the address the analyzer **connects from**, which is not always the IP on its screen. If unsure, leave a placeholder, send one result, and read the rejected IP from the console's issue list.
+4. Choose the CARE activities for the machine and approve the mappings.
+5. Keep VPNs off on this PC. They break the analyzer connection.
+
+## Where things are
+
+| What | Where |
+| --- | --- |
+| Settings and secrets | `C:\LabConnect\private\labconnect.env` (copy it somewhere safe) |
+| Daily backups | `C:\LabConnect\backups` (13:00, kept 14 days; copy them off the PC) |
+| Server code | `C:\LabConnect\src` |
+| Gateway service | `CareLabConnect` in Services |
+| HTTPS service | `caddy` in Services |
+
+## Keep in mind
+
+- Docker Desktop starts at sign-in. The PC must stay signed in for the server to run.
+- Server updates are manual: replace `C:\LabConnect\src` with the new release, then run 2-setup again.
+- Logs (PowerShell):
+
+  ```powershell
+  $env:LABCONNECT_ENV_FILE='C:\LabConnect\private\labconnect.env'
+  docker compose -p labconnect --env-file $env:LABCONNECT_ENV_FILE -f C:\LabConnect\src\deploy\standalone\compose.yaml logs --tail 200 web worker
+  ```
