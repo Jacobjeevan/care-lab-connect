@@ -1,11 +1,14 @@
 """Server-rendered operator forms for instrument configuration and qualification."""
 
+import hashlib
 from typing import Any, Never
 
 from django.core import signing
+from django.utils import timezone
 
 from labconnect.protocol import get_profile
 
+from .activity_config import MANUAL, row_key
 from .console import ConsoleError
 from .models import Mapping
 from .operators import operator_identifier, tenant
@@ -24,11 +27,13 @@ STATES = {
     "revoked": "Gateway revoked",
     "legacy": "Legacy configuration",
 }
+SIGNOFF_LIMIT = 10 * 1024 * 1024
 MAPPING_STATES = {
     "approved": "Previously approved",
     "matched": "Profile match",
     "select": "Select an assay",
     "conflict": "Conflicting mapping",
+    "manual": "Entered in CARE",
 }
 
 
@@ -119,32 +124,55 @@ def _selection(post):
 def _choices(post):
     choices = {}
     for name in post:
-        if name.startswith("assay_"):
+        prefix, _, key = name.partition("_")
+        if prefix in {"assay", "specimen"} and key:
             values = set(post.getlist(name))
             if len(values) != 1:
                 _fail(
-                    "Use the same assay for an observation shared by several activities."
+                    "Use the same choice for a requirement shared by several activities."
                 )
-            choices[name[6:]] = values.pop()
+            choices[key if prefix == "assay" else "specimen|" + key] = values.pop()
     return choices
 
 
-def _review(request, dashboard, api, machine, selected, overrides, query):
+def _review(
+    request, dashboard, api, machine, selected, overrides, query, specimens=None
+):
+    specimens = specimens or {}
     payload = {
         "activities": [{"id": a["id"], "slug": a["slug"]} for a in selected],
         "overrides": [
-            {"definition_id": key, "source_code": value}
+            {
+                "definition_id": key.partition("|")[0],
+                "component_code": key.partition("|")[2],
+                "source_code": value,
+            }
             for key, value in overrides.items()
+            if value
+        ],
+        "specimens": [
+            {"care_code": care, "specimen": value}
+            for care, value in specimens.items()
             if value
         ],
     }
     plan = api("lc-activity-preview", method="POST", data=payload, pk=machine["id"])
     choices = {}
+    shown = {}
     for panel in plan["activities"]:
+        for spec in panel["specimens"]:
+            if spec["choosable"]:
+                current = specimens.get(spec["type"]) or next(iter(spec["machine"]), "")
+                spec["chosen"] = current
+                choices["specimen|" + spec["type"]] = current
         for row in panel["observations"]:
             row["status_name"] = MAPPING_STATES[row["status"]]
-            if row["choices"]:
-                choices[row["id"]] = row["source_code"] or ""
+            if row.get("reason"):
+                shown[row["title"] + " — " + row["reason"]] = row["title"]
+            # Every row can be marked as not sent by this machine.
+            choices[row["key"]] = row["source_code"] or ""
+    # The row already shows its reason; the summary only names it.
+    plan["blockers"] = [shown.get(b, b) for b in plan["blockers"]]
     review = {
         "user": str(request.user.pk),
         "machine": str(machine["id"]),
@@ -157,7 +185,10 @@ def _review(request, dashboard, api, machine, selected, overrides, query):
     }
     context = _machine_page(dashboard, api, machine, query, selected, catalog=False)
     context.update(
-        plan=plan, selection=selected, review_state=_stamp(review, "machine-review")
+        plan=plan,
+        manual=MANUAL,
+        selection=selected,
+        review_state=_stamp(review, "machine-review"),
     )
     return context
 
@@ -212,15 +243,19 @@ def _machine_action(request, dashboard, api):
         _fail("Reload the complete mapping review.")
     if op == "review-changes" or choices != state["choices"]:
         overrides = {
-            o["definition_id"]: o["source_code"] for o in state["payload"]["overrides"]
+            row_key(o["definition_id"], o.get("component_code", "")): o["source_code"]
+            for o in state["payload"]["overrides"]
         }
-        overrides.update(
-            {
-                key: value
-                for key, value in choices.items()
-                if value != state["choices"][key]
-            }
-        )
+        specimens = {
+            o["care_code"]: o["specimen"] for o in state["payload"].get("specimens", [])
+        }
+        for key, value in choices.items():
+            if value == state["choices"][key]:
+                continue
+            if key.startswith("specimen|"):
+                specimens[key.removeprefix("specimen|")] = value
+            else:
+                overrides[key] = value
         context = _review(
             request,
             dashboard,
@@ -229,6 +264,7 @@ def _machine_action(request, dashboard, api):
             state["selected"],
             overrides,
             state["query"],
+            specimens,
         )
         if op == "save-setup":
             context["setup_notice"] = (
@@ -287,22 +323,33 @@ def _facility_page(dashboard, identity="", profile_id=""):
                 and r["status"] == "commissioning"
             ],
             machine_profile=model,
-            qualified=bool(machine["capabilities"])
-            and all(
-                model["capabilities"][c]["evidence"] == "bench-verified"
+            unverified=[
+                c
                 for c in machine["capabilities"]
-            ),
-            direction_fields=[
-                {
-                    "name": c,
-                    "role": "serial-sender"
-                    if model["transport"] == "serial-astm"
-                    else ("tcp-server" if c == "push" else "tcp-client"),
-                }
-                for c in machine["capabilities"]
+                if model["capabilities"][c]["evidence"] != "bench-verified"
             ],
+            direction_fields=_directions(machine, model),
+            host_mode=MODES[machine["mode"]],
+            today=timezone.localdate().isoformat(),
         )
     return context
+
+
+def _directions(machine, model):
+    measured = machine["telemetry"].get("max_response_ms")
+    trace = (machine["commissioning"] or {}).get("trace_sha256", "")
+    return [
+        {
+            "name": c,
+            "role": "serial-sender"
+            if model["transport"] == "serial-astm"
+            else ("tcp-server" if c == "push" else "tcp-client"),
+            # The gateway times its own replies; push acceptance is the analyzer's and is entered.
+            "max_ms": measured if c != "push" else None,
+            "trace": trace,
+        }
+        for c in machine["capabilities"]
+    ]
 
 
 def _facility_action(request, dashboard, api):
@@ -384,6 +431,20 @@ def _facility_action(request, dashboard, api):
             "Instrument paused." if value else "Individual instrument hold lifted.",
             machine=machine["id"],
         )
+    if op == "edit-connection":
+        connection = {
+            key: post[key].strip() for key in ("listen", "peer_ip") if key in post
+        }
+        api(
+            "lc-connection",
+            method="POST",
+            pk=machine["id"],
+            data={"connection": connection},
+        )
+        return api.redirect(
+            "Connection saved. The gateway applies it within a minute.",
+            machine=machine["id"],
+        )
     if op == "inspect-receipt":
         api(
             "lc-commission",
@@ -401,23 +462,32 @@ def _facility_action(request, dashboard, api):
         payload = {"level": level}
         if level == "bench_verified":
             profile = _profile(machine["profile"])
+            signoff = request.FILES.get("signoff")
+            if not signoff or signoff.size > SIGNOFF_LIMIT:
+                _fail("Attach the signed sign-off sheet (up to 10 MB).")
+            if post.get("attest") != "yes":
+                _fail("Confirm that you signed off this machine.")
+            digest = hashlib.sha256()
+            for chunk in signoff.chunks():
+                digest.update(chunk)
             evidence = {
-                key: post.get(key, "")
-                for key in ["host_mode", "record", "date", "sha256"]
-            }
-            evidence.update(
-                model=profile["model"],
-                firmware=profile["firmware"],
-                approver=str(operator_identifier(request.user)),
-                directions={
-                    c: {
-                        "role": post.get("role_" + c, ""),
-                        "max_ms": post.get("max_ms_" + c),
-                        "trace_sha256": post.get("trace_" + c, ""),
+                "host_mode": MODES[machine["mode"]],
+                "date": timezone.localdate().isoformat(),
+                "record": "urn:sha256:" + digest.hexdigest(),
+                "sha256": digest.hexdigest(),
+                "model": profile["model"],
+                "firmware": profile["firmware"],
+                "approver": str(operator_identifier(request.user)),
+                "directions": {
+                    d["name"]: {
+                        "role": d["role"],
+                        "max_ms": d["max_ms"] or post.get("max_ms_" + d["name"]),
+                        "trace_sha256": d["trace"]
+                        or post.get("trace_" + d["name"], ""),
                     }
-                    for c in machine["capabilities"]
+                    for d in _directions(machine, profile)
                 },
-            )
+            }
             payload["evidence"] = evidence
         api("lc-activate", method="POST", pk=machine["id"], data=payload)
         return api.redirect("Qualification recorded.", machine=machine["id"])

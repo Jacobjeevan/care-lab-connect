@@ -11,8 +11,21 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
+
+var errListen = errors.New("cannot listen on the instrument port")
+
+// listenIssue names the usual site fault: another program (often the vendor LIS) holds the port.
+func listenIssue(e error) string {
+	var n syscall.Errno
+	// 10048 and 10013 are Windows' WSAEADDRINUSE and WSAEACCES (port reserved or held).
+	if errors.As(e, &n) && (n == syscall.EADDRINUSE || n == 10048 || n == 10013) {
+		return "port_in_use"
+	}
+	return "listen_failed"
+}
 
 var errEnvelope = errors.New("invalid message envelope")
 var sourceToken = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,96}$`)
@@ -181,9 +194,12 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 			return e
 		}
 		c.SetWriteDeadline(time.Now().Add(responseTimeout))
+		began := time.Now()
 		if e := m.exchange(ctx, a, d, c, wire); e != nil {
 			return e
 		}
+		took := int(time.Since(began).Milliseconds()) + 1
+		a.update(d.ID, func(h *heartbeat) { h.MaxResponseMS = max(h.MaxResponseMS, took) })
 		a.seen(d.ID)
 	}
 	return ctx.Err()
@@ -192,9 +208,12 @@ func (a *agent) listen(ctx context.Context, d device) error {
 	var lc net.ListenConfig
 	ln, e := lc.Listen(ctx, "tcp", d.Connection.Listen)
 	if e != nil {
-		return e
+		a.issue(d.ID, listenIssue(e))
+		return fmt.Errorf("%w: %v", errListen, e)
 	}
 	defer ln.Close()
+	a.update(d.ID, func(h *heartbeat) { h.Listening = true })
+	defer a.update(d.ID, func(h *heartbeat) { h.Listening = false })
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	var group sync.WaitGroup
@@ -210,6 +229,9 @@ func (a *agent) listen(ctx context.Context, d device) error {
 		if !ok || !addr.IP.Equal(net.ParseIP(d.Connection.PeerIP)) {
 			c.Close()
 			a.issue(d.ID, "unexpected_peer")
+			if ok {
+				a.update(d.ID, func(h *heartbeat) { h.RefusedPeer = addr.IP.String() })
+			}
 			continue
 		}
 		select {

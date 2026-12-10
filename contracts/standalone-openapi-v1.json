@@ -68,6 +68,11 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "component_code": {
+                  "default": "",
+                  "maxLength": 100,
+                  "type": "string"
+                },
                 "contract_version": {
                   "maximum": 1,
                   "minimum": 1,
@@ -94,6 +99,33 @@
           "preview_token": {
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
+          },
+          "specimens": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "care_code": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "specimen": {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "care_code",
+                "specimen"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           }
         },
         "required": [
@@ -208,6 +240,14 @@
                   "nullable": true,
                   "type": "string"
                 },
+                "listening": {
+                  "type": "boolean"
+                },
+                "max_response_ms": {
+                  "maximum": 600000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "oldest_pending_at": {
                   "format": "date-time",
                   "nullable": true,
@@ -216,6 +256,9 @@
                 "queue_depth": {
                   "minimum": 0,
                   "type": "integer"
+                },
+                "refused_peer": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -227,6 +270,23 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "ConnectionEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "object"
+          },
+          "contract_version": {
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection"
+        ],
         "type": "object"
       },
       "Decision": {
@@ -750,6 +810,11 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "component_code": {
+                  "default": "",
+                  "maxLength": 100,
+                  "type": "string"
+                },
                 "contract_version": {
                   "maximum": 1,
                   "minimum": 1,
@@ -771,6 +836,33 @@
               "type": "object"
             },
             "maxItems": 300,
+            "type": "array"
+          },
+          "specimens": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "care_code": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "contract_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "specimen": {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "care_code",
+                "specimen"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
             "type": "array"
           }
         },
@@ -5904,7 +5996,11 @@
                       "slug": "synthetic-cbc",
                       "specimens": [
                         {
+                          "choosable": false,
                           "id": "00000000-0000-4000-8000-000000000032",
+                          "machine": [
+                            "EDTA"
+                          ],
                           "slug": "synthetic-edta",
                           "system": "urn:ohc:synthetic:specimen",
                           "title": "EDTA whole blood",
@@ -5925,7 +6021,10 @@
                   ],
                   "blockers": [],
                   "expected_revision": 0,
-                  "preview_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  "preview_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "specimen_options": [
+                    "EDTA"
+                  ]
                 },
                 "schema": {
                   "properties": {
@@ -5966,7 +6065,8 @@
                                     "matched",
                                     "approved",
                                     "select",
-                                    "conflict"
+                                    "conflict",
+                                    "manual"
                                   ],
                                   "type": "string"
                                 },
@@ -6001,9 +6101,18 @@
                           "specimens": {
                             "items": {
                               "properties": {
+                                "choosable": {
+                                  "type": "boolean"
+                                },
                                 "id": {
                                   "format": "uuid",
                                   "type": "string"
+                                },
+                                "machine": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
                                 },
                                 "slug": {
                                   "type": "string"
@@ -6028,7 +6137,9 @@
                                 "title",
                                 "version",
                                 "type",
-                                "system"
+                                "system",
+                                "machine",
+                                "choosable"
                               ],
                               "type": "object"
                             },
@@ -6088,11 +6199,18 @@
                     },
                     "preview_token": {
                       "type": "string"
+                    },
+                    "specimen_options": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "activities",
                     "assays",
+                    "specimen_options",
                     "blockers",
                     "expected_revision",
                     "preview_token"
@@ -6386,6 +6504,178 @@
           "Facility operations"
         ],
         "x-operator-role": "review"
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/devices/{pk}/connection/": {
+      "post": {
+        "operationId": "lc-connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pk",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "connection": {
+                  "peer_ip": "192.0.2.10"
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "capabilities": [
+                    "results"
+                  ],
+                  "connection": {
+                    "listen": "0.0.0.0:2575",
+                    "peer_ip": "192.0.2.10",
+                    "transport": "mllp"
+                  },
+                  "id": "00000000-0000-4000-8000-000000000050",
+                  "mode": "results",
+                  "name": "ADX-340",
+                  "paused": false,
+                  "profile": "adx-heme-340-v1",
+                  "status": "draft"
+                },
+                "schema": {
+                  "properties": {
+                    "capabilities": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "connection": {
+                      "type": "object"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "profile": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "profile",
+                    "mode",
+                    "capabilities",
+                    "connection",
+                    "paused",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current configuration or review."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "CsrfCookie": [],
+            "CsrfHeader": [],
+            "OperatorSession": []
+          }
+        ],
+        "summary": "Change a bound device's listener, analyzer address or serial port. The gateway applies it on its next poll.",
+        "tags": [
+          "Facility operations"
+        ],
+        "x-operator-role": "manage"
       }
     },
     "/api/labconnect/v1/facilities/{facility_id}/devices/{pk}/pause/": {

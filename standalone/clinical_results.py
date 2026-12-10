@@ -9,9 +9,9 @@ from uuid import UUID
 from django.db import connection, transaction
 from django.utils import timezone
 
-from labconnect.protocol import ProtocolError, get_profile, parse_result
+from labconnect.protocol import ProtocolError, get_profile
 
-from .activity_config import activity_evidence
+from .activity_config import activity_evidence, component_code
 from .care_api import CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
     approvals,
@@ -30,7 +30,14 @@ from .clinical_models import (
     SourceMessage,
     TubeLink,
 )
-from .models import Assignment, AssignmentRevision, Issue, Mapping, Receipt
+from .models import (
+    Assignment,
+    AssignmentRevision,
+    Issue,
+    Mapping,
+    Receipt,
+    parse_for,
+)
 from .services import Conflict, active, audit, eligible_now
 
 
@@ -211,7 +218,24 @@ def _match(row, parsed, allow_new):
     return care, order, defs[0]
 
 
+def _target(definition, mapping):
+    """The definition itself, or the component this mapping was approved for."""
+    if not definition.get("component"):
+        return definition
+    found = [
+        c
+        for c in definition["component"]
+        if component_code(c) == mapping.component_code
+    ]
+    if len(found) != 1 or not mapping.component_code:
+        raise NeedsReview(
+            "The approved component is no longer part of this CARE observation."
+        )
+    return found[0]
+
+
 def _value(row, definition):
+    target = _target(definition, row.mapping)
     source = row.source
     flags = {
         f
@@ -225,12 +249,12 @@ def _value(row, definition):
         raise NeedsReview(
             "Verify the missing or bounded instrument value before clinical entry."
         )
-    unit = definition.get("permitted_unit") or {}
+    unit = target.get("permitted_unit") or {}
     if source["unit"] != row.mapping.unit or source["unit"] != unit.get("code", ""):
         raise NeedsReview(
             "The raw and approved CARE units differ. Review the result mapping."
         )
-    kind = definition["permitted_data_type"]
+    kind = target["permitted_data_type"]
     if source["value_type"] == "numeric" and kind in {"quantity", "decimal", "integer"}:
         if kind == "integer" and not source["value"].lstrip("+-").isdigit():
             raise NeedsReview(
@@ -488,7 +512,7 @@ def _current_work(row, panel, tube, order):
             )
 
 
-def _fresh_target(care, order, definition, row):
+def _fresh_target(care, order, definition, row, components=()):
     fresh = tube_for(row.run.device.gateway.facility_id, row.run.accession)
     if not fresh:
         raise NeedsReview(
@@ -504,7 +528,8 @@ def _fresh_target(care, order, definition, row):
     ):
         raise NeedsReview("The CARE order or specimen changed before posting.")
     available_panel = care.panel(current_order)
-    _current_work(row, available_panel, tube, current_order)
+    for member in (row, *components):
+        _current_work(member, available_panel, tube, current_order)
     eligible_definitions = (available_panel or {}).get(
         "observation_result_requirements"
     ) or []
@@ -517,6 +542,48 @@ def _fresh_target(care, order, definition, row):
     return current_order
 
 
+def _components(row, parsed, allow_new, definition):
+    """Prepare the sibling rows that fill the other components of one observation."""
+    codes = {
+        m["code"]
+        for a in row.assignment.assays
+        if a["definition_id"] == definition["id"]
+        for m in a["result_mappings"]
+    }
+    siblings = list(
+        SourceAnalyte.objects.filter(receipt=row.receipt, code__in=codes).exclude(
+            pk=row.pk
+        )
+    )
+    if len(siblings) != len(codes) - 1 or any(
+        s.disposition != "pending" or s.attempted_at for s in siblings
+    ):
+        raise NeedsReview(
+            f"Not every component of {definition['title']} is ready in this message. Review the components together."
+        )
+    prepared = []
+    for sibling in siblings:
+        found = _prepare(sibling, parsed, allow_new)
+        if (
+            not found
+            or found[2] != definition
+            or (sibling.assignment_id, sibling.revision)
+            != (row.assignment_id, row.revision)
+        ):
+            raise NeedsReview(
+                f"The components of {definition['title']} do not belong to one current order."
+            )
+        prepared.append((sibling, found[3]))
+    return prepared
+
+
+def _source_note(row):
+    return (
+        f"Lab Connect source {row.pk}. Instrument flag {row.source['flags'] or 'unreported'}. "
+        f"Source interval {row.source['reference_range'] or 'unreported'}. Source status {row.source['status']}."
+    )
+
+
 def _apply(row, parsed, allow_new=False):
     if connection.in_atomic_block:
         raise RuntimeError("Commit clinical write evidence before contacting CARE.")
@@ -527,14 +594,20 @@ def _apply(row, parsed, allow_new=False):
     if not prepared:
         return
     care, order, definition, value = prepared
+    siblings = (
+        _components(row, parsed, allow_new, definition)
+        if definition.get("component")
+        else []
+    )
+    others = [s for s, _ in siblings]
     with serial("order/" + order["id"]):
         # A remote writer could have acted since preparation; repeat the native report checks.
-        current_order = _fresh_target(care, order, definition, row)
+        current_order = _fresh_target(care, order, definition, row, others)
         report = _report(care, current_order, row)
         # Report acquisition may itself have created a remote resource and
         # required readback. Re-read the stock authorization target and the
         # selected report immediately before persisting the observation intent.
-        current_order = _fresh_target(care, order, definition, row)
+        current_order = _fresh_target(care, order, definition, row, others)
         report = care.report(identity(current_order)[2], report["id"])
         if (
             not _report_identity(report, current_order)
@@ -551,10 +624,30 @@ def _apply(row, parsed, allow_new=False):
             raise NeedsReview(
                 "An observation now exists in the selected report. Compare it before clinical entry."
             )
-        note = (
-            f"Lab Connect source {row.pk}. Instrument flag {row.source['flags'] or 'unreported'}. "
-            f"Source interval {row.source['reference_range'] or 'unreported'}. Source status {row.source['status']}."
-        )
+        note = _source_note(row)
+        components = None
+        if definition.get("component"):
+            # One CARE observation carries every component; the parent holds no value.
+            note = f"Lab Connect source {row.pk}. Components of {definition['title']}."
+            components = [
+                {
+                    "code": {
+                        k: v
+                        for k, v in _target(definition, member.mapping)["code"].items()
+                        if k in {"system", "version", "code", "display"}
+                    },
+                    "value": member_value,
+                    "note": _source_note(member),
+                }
+                for member, member_value in sorted(
+                    [(row, value), *siblings],
+                    # Same order as the CARE definition lists its components.
+                    key=lambda m: [
+                        component_code(c) for c in definition["component"]
+                    ].index(m[0].mapping.component_code),
+                )
+            ]
+            value = {}
         row.report_id, row.patient_id = report["id"], identity(order)[2]
         effective = row.source["instrument_time"] or row.receipt.captured_at.isoformat()
         row.expected = {
@@ -563,9 +656,16 @@ def _apply(row, parsed, allow_new=False):
             "definition_id": definition["id"],
             "value_type": definition["permitted_data_type"],
             "effective_datetime": effective,
+            **({"components": components} if components else {}),
         }
         row.attempted_at = timezone.now()
-        row.save()
+        with transaction.atomic():
+            row.save()
+            for member in others:
+                # Each sibling records the same intent and is read back on its own turn.
+                member.report_id, member.patient_id = row.report_id, row.patient_id
+                member.expected, member.attempted_at = row.expected, row.attempted_at
+                member.save()
         body = {
             "observation_definition": definition["slug"],
             "observation": {
@@ -579,6 +679,7 @@ def _apply(row, parsed, allow_new=False):
                     "code": "laboratory",
                     "display": "Laboratory",
                 },
+                **({"component": components} if components else {}),
             },
         }
         try:
@@ -656,7 +757,7 @@ def process_receipt(receipt_id):
         ):
             return receipt.status
         try:
-            parsed = parse_result(receipt.profile, bytes(receipt.wire))
+            parsed = parse_for(receipt.device, receipt.profile, bytes(receipt.wire))
         except ProtocolError:
             _issue(
                 receipt,
@@ -698,10 +799,15 @@ def _process(receipt, parsed):
         or receipt.profile != receipt.device.profile
         or any(getattr(run, f) != parsed[f] for f in fields)
     )
-    for source in parsed["analytes"]:
-        row, _ = SourceAnalyte.objects.get_or_create(
+    # Create every row first: the components of one observation post together.
+    rows = [
+        SourceAnalyte.objects.get_or_create(
             run=run, receipt=receipt, code=source["code"], defaults={"source": source}
-        )
+        )[0]
+        for source in parsed["analytes"]
+    ]
+    for row in rows:
+        row.refresh_from_db()
         if row.disposition != "pending":
             continue
         try:
@@ -755,7 +861,9 @@ def preview(row):
         and row.run.sample_kind == "patient"
         and active(row.run.device)
     ):
-        parsed = parse_result(row.receipt.profile, bytes(row.receipt.wire))
+        parsed = parse_for(
+            row.receipt.device, row.receipt.profile, bytes(row.receipt.wire)
+        )
         message = SourceMessage.objects.get(
             device=row.run.device,
             profile=row.receipt.profile,
@@ -775,7 +883,8 @@ def preview(row):
                 detail["can_reprocess"] = row.disposition == "posted"
             elif consistent and row.source["status"] != "C":
                 prepared = _prepare(row, parsed, allow_new=True)
-                if prepared:
+                # shortcut: a component result in review is entered in CARE by hand; add group reprocessing if this is common.
+                if prepared and not prepared[2].get("component"):
                     care, order, definition, _ = prepared
                     # Include the currently observed writable target in the decision digest.
                     reports = care.reports(identity(order)[2], order["id"])
@@ -815,7 +924,9 @@ def decide(row_id, digest, actor, note, action):
         if action == "reprocess":
             if not actual["can_reprocess"]:
                 raise Conflict("Resolve the clinical discrepancy before posting.")
-            parsed = parse_result(row.receipt.profile, bytes(row.receipt.wire))
+            parsed = parse_for(
+                row.receipt.device, row.receipt.profile, bytes(row.receipt.wire)
+            )
             try:
                 _apply(row, parsed, allow_new=True)
             except NeedsReview as exc:

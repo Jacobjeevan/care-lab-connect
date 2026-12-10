@@ -50,7 +50,8 @@ pre { white-space: pre-wrap; }
 .warning { background: var(--warning-bg); color: var(--warning-fg); }
 .danger, .error { background: var(--danger-bg); color: var(--danger-fg); }
 .info { background: var(--info-bg); color: var(--info-fg); }
-.alert { padding: .7rem 1rem; border-radius: .45rem; border: 1px solid currentColor; overflow-wrap: anywhere; }
+.alert { padding: .75rem 1rem; border-radius: .5rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: var(--soft-background); overflow-wrap: anywhere; }
+.alert > * + * { margin-top: .5rem; }
 .page > .alert { margin-bottom: 1rem; }
 .alert ul { margin: .25rem 0; }
 .alert[role="alert"] { background: var(--danger-bg); color: var(--danger-fg); }
@@ -126,3 +127,21 @@ details[open] > summary { margin-bottom: .75rem; }
   .stack-narrow td { display: grid; grid-template-columns: minmax(6.5rem, 38%) minmax(0, 1fr); gap: .6rem; }
   .stack-narrow td::before { content: attr(data-label); color: var(--soft-foreground); font-size: .775rem; }
 }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
+.facts dt { color: var(--muted-foreground); }
+.facts dd { margin: 0; }
+.row:has(> .field) { align-items: flex-end; }
+.field.narrow { max-width: 18rem; }
+/* Cards follow CARE's Card: bordered, rounded, a header strip, then content. */
+.card { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; padding: .8rem 1.1rem; background: var(--soft-background); border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; }
+.card-head h3, .card-head h4 { margin: 0; font-size: .95rem; }
+.card-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; padding: 1.1rem; }
+.card-body > .table-wrap { border: 1px solid var(--border); border-radius: .5rem; }
+.specimen { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1.25rem; }
+.requirements { table-layout: fixed; }
+.requirements th[scope=row] { width: 24%; }
+.requirements th:nth-child(2), .requirements td:nth-child(2) { width: 13%; }
+.requirements th:nth-child(3), .requirements td:nth-child(3) { width: 26%; }
+.requirements td { vertical-align: middle; }
+.requirements th[scope=row] { vertical-align: middle; }

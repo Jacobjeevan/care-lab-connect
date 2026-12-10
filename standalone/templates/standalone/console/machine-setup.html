@@ -15,7 +15,7 @@
   {% if machine %}
     <div class="row"><span class="badge">{{ state_name }}</span><span>{{ machine.profile }} · {{ workflow }}</span></div>
     {% if machine.activities %}<p><strong>Saved activities</strong> · {% for item in machine.activities %}{{ item.title }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    {% if machine.automation.state == "commissioning" %}<div class="alert"><strong>Commission this machine</strong><p>Inspect a test receipt and activate the instrument before routine operation.</p><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup&amp;machine={{ machine.id }}#commissioning">Open commissioning</a></div>{% endif %}
+    {% if machine.automation.state == "commissioning" %}<div class="alert info"><strong>Commission this machine</strong><p>Inspect a test receipt and activate the instrument before routine operation.</p><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup&amp;machine={{ machine.id }}#commissioning">Open commissioning</a></div>{% endif %}
     {% if revoked %}<div class="alert"><strong>Gateway revoked</strong><p>This machine’s gateway is no longer authorized.{% if machine.activities %} Release all saved activities to resolve a gateway re-enrolment conflict.{% else %} Bind a replacement gateway in Facility setup.{% endif %}</p></div>{% endif %}
     {% if not permissions.approve %}<p class="muted">Activity changes require an operator with approval permission.</p>
     {% elif plan %}{% include "standalone/console/setup_requirements.html" %}

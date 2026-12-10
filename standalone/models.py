@@ -7,6 +7,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from labconnect.protocol import parse_result
+
 
 class Record(models.Model):
     id = models.UUIDField(default=uuid.uuid4, primary_key=True, editable=False)
@@ -90,6 +92,43 @@ class Device(Record):
         ]
 
 
+class SpecimenAlias(Record):
+    """The CARE specimen code a facility uses for a profile's specimen type."""
+
+    tenant = models.CharField(max_length=160)
+    facility_id = models.UUIDField(db_index=True)
+    profile = models.CharField(max_length=64)
+    specimen = models.CharField(max_length=100)
+    care_code = models.CharField(max_length=100)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "facility_id", "profile", "specimen"],
+                name="ls_specimen_alias",
+            )
+        ]
+
+
+def care_specimens(device):
+    """Profile specimen -> this facility's CARE specimen code (identity when unmapped)."""
+    return dict(
+        SpecimenAlias.objects.filter(
+            tenant=device.gateway.tenant,
+            facility_id=device.gateway.facility_id,
+            profile=device.profile,
+        ).values_list("specimen", "care_code")
+    )
+
+
+def parse_for(device, profile, raw):
+    parsed = parse_result(profile, raw)
+    code = parsed.get("specimen_type")
+    parsed["specimen_type"] = care_specimens(device).get(code, code)
+    return parsed
+
+
 class ActivityBinding(Record):
     device = models.ForeignKey(
         Device, on_delete=models.PROTECT, related_name="activity_bindings"
@@ -122,6 +161,8 @@ class Mapping(Record):
     specimen_type = models.CharField(max_length=100)
     method = models.CharField(max_length=100)
     unit = models.CharField(max_length=100)
+    # The CARE component code inside a multi-value definition; blank for a single value.
+    component_code = models.CharField(max_length=100, blank=True, default="")
     coding_system = models.CharField(max_length=255)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 

@@ -9,7 +9,31 @@
   {% else %}<p class="muted">No instruments bound for commissioning.</p>{% endif %}
   {% if machine %}
     <div><strong>{{ machine.name }}</strong> · <span class="badge">{{ machine.status|status_label }}</span></div>
-    {% if permissions.approve %}<p><a class="btn btn-secondary" href="{{ console_path }}?tab=machine-setup&amp;machine={{ machine.id }}">Choose CARE activities</a></p>{% endif %}
+    {% with t=machine.telemetry c=machine.connection %}
+    <section class="card" aria-labelledby="link-heading">
+      <div class="card-head"><h3 id="link-heading">Connection</h3>
+        {% if c.transport == "mllp" %}<span class="row">{% if t.listening %}<span class="badge success">Listening on {{ c.listen }}</span>{% elif t.last_error == "port_in_use" %}<span class="badge danger">Port blocked</span>{% else %}<span class="badge warning">Not listening</span>{% endif %}
+          {% if t.connected %}<span class="badge success">Analyzer connected</span>{% else %}<span class="badge">Analyzer not connected</span>{% endif %}</span>{% endif %}</div>
+      <div class="card-body">
+      {% if c.transport == "mllp" %}
+        <dl class="facts"><dt>Analyzer IP</dt><dd>{{ c.peer_ip }}</dd><dt>Last message</dt><dd>{{ t.last_message_at|display_time|default:"None yet" }}</dd></dl>
+        {% if t.last_error == "port_in_use" %}<div class="alert" role="alert"><strong>Port {{ c.listen }} is in use by another program on the lab PC.</strong><p>This is often the vendor’s own LIS software. Close it, or choose a free port below and set the same port on the analyzer.</p></div>{% endif %}
+        {% if t.refused_peer and t.refused_peer != c.peer_ip %}<div class="alert" role="alert"><strong>Refused a connection from {{ t.refused_peer }}.</strong><p>This machine is set to {{ c.peer_ip }}. Analyzers often send from a different address than their screen shows.</p>
+          {% if permissions.manage %}<form method="post">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="peer_ip" value="{{ t.refused_peer }}"><button class="btn" name="action" value="edit-connection">Use {{ t.refused_peer }}</button></form>{% endif %}
+        </div>{% endif %}
+        {% if permissions.manage %}<details><summary>Change port or analyzer address</summary>
+          <form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
+            <label class="field">Listen on (host:port)<input name="listen" value="{{ c.listen }}" required></label>
+            <label class="field">Analyzer IP<input name="peer_ip" value="{{ c.peer_ip }}" required></label>
+            <button class="btn btn-secondary" name="action" value="edit-connection">Save connection</button>
+          </form></details>{% endif %}
+      {% else %}<p class="muted">Serial port {{ c.port }}{% if t.connected %} · analyzer connected{% endif %}</p>{% endif %}
+      </div>
+    </section>
+    {% endwith %}
+    {% if permissions.review or permissions.approve %}<section class="card" aria-labelledby="run-heading">
+      <div class="card-head"><h3 id="run-heading">Test run</h3>{% if permissions.approve %}<a href="{{ console_path }}?tab=machine-setup&amp;machine={{ machine.id }}">Choose CARE activities</a>{% endif %}</div>
+      <div class="card-body">
     {% if permissions.review %}<form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
       <div class="row">
         <label class="field">Commissioning barcode<input name="barcode" autocomplete="off" maxlength="180" required></label>
@@ -17,33 +41,42 @@
       </div>
       <label><input type="checkbox" name="connection_ok" value="yes" required> I verified the physical or simulated connection.</label>
       <div><button class="btn btn-secondary" name="action" value="inspect-receipt">Inspect test run</button></div>
-    </form>{% endif %}
+    </form>{% else %}<p class="muted">Inspecting test runs requires review permission.</p>{% endif %}
+      </div>
+    </section>{% endif %}
     {% if machine.commissioning.analytes %}
-      <h3>Commissioning receipt</h3><p><strong>{{ machine.commissioning.barcode }}</strong> · {{ machine.commissioning.receipt_id }}</p>
-      <div class="table-wrap"><table><thead><tr><th scope="col">Source assay</th><th scope="col">Value</th><th scope="col">Source unit</th><th scope="col">Result mapping</th></tr></thead>
-      <tbody>{% for o in machine.commissioning.analytes %}<tr><th scope="row">{{ o.code }}</th><td>{{ o.value }}</td><td>{{ o.unit }}</td><td>{% if o.mapped %}Approved{% else %}Needs approval{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+      <section class="card" aria-labelledby="results-heading">
+      <div class="card-head"><h3 id="results-heading">Test results so far</h3><span class="muted">From {{ machine.commissioning.receipt_ids|length|default:1 }} test run{{ machine.commissioning.receipt_ids|length|pluralize }}</span></div>
+      <div class="card-body"><p class="muted">Inspect another run to add the tests it covers; a re-run replaces earlier values.</p>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Source assay</th><th scope="col">Source specimen</th><th scope="col">Value</th><th scope="col">Source unit</th><th scope="col">Result mapping</th></tr></thead>
+      <tbody>{% for o in machine.commissioning.analytes %}<tr><th scope="row">{{ o.code }}</th><td>{{ o.source_specimen }}</td><td>{{ o.value }}</td><td>{{ o.unit }}</td><td>{% if o.mapped %}<span class="badge success">Approved</span>{% else %}<span class="badge warning">Not mapped</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+      </div></section>
     {% endif %}
     {% if permissions.approve and machine.commissioning.connection_ok %}
-      <h3>Qualification</h3>
+      <section class="card" aria-labelledby="activate-heading"><div class="card-head"><h3 id="activate-heading">Activation</h3></div><div class="card-body">
       {% if dashboard.demo %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="simulated">
         <span>Simulated qualification</span><button class="btn" name="action" value="activate">Activate instrument</button>
       </form>{% endif %}
-      {% if qualified %}
-        <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
-          <fieldset class="stack"><legend>Bench-verified qualification</legend><p>{{ machine_profile.model }} · {{ machine_profile.firmware }}</p>
-            <p>Approver {{ username }} · {{ operator_id }}</p>
-            <div class="row"><label class="field">Host mode<input name="host_mode" required></label><label class="field">Sign-off date<input type="date" name="date" required></label></div>
-            <div class="row"><label class="field">Signed record (HTTPS or URN)<input name="record" pattern="(https://|urn:).+" required></label>
-            <label class="field">Signed record SHA-256<input name="sha256" pattern="[0-9a-f]{64}" required></label></div>
-            {% for d in direction_fields %}<fieldset><legend>{{ d.name|status_label }} bench evidence</legend>
-              <div class="row"><label class="field">Device role<input name="role_{{ d.name }}" value="{{ d.role }}" required></label>
-              <label class="field">Maximum response (ms)<input type="number" name="max_ms_{{ d.name }}" min="1" required></label>
-              <label class="field">Signed trace SHA-256<input name="trace_{{ d.name }}" pattern="[0-9a-f]{64}" required></label></div>
-            </fieldset>{% endfor %}
+      {% if machine.capabilities and not unverified %}
+        <form method="post" class="stack" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
+          <fieldset class="stack"><legend>Bench-verified activation</legend>
+            <dl class="facts">
+              <dt>Machine</dt><dd>{{ machine_profile.model }} · firmware {{ machine_profile.firmware }}</dd>
+              <dt>Host mode</dt><dd>{{ host_mode }}</dd>
+              <dt>Approver</dt><dd>{{ username }} · {{ today }}</dd>
+              {% for d in direction_fields %}<dt>{{ d.name|status_label }}</dt><dd>{{ d.role }}{% if d.max_ms %} · slowest reply {{ d.max_ms }} ms, measured by the gateway{% endif %}{% if d.trace %} · trace <code>{{ d.trace|slice:":12" }}…</code> from the test runs{% endif %}</dd>{% endfor %}
+            </dl>
+            {% for d in direction_fields %}{% if not d.max_ms or not d.trace %}<div class="row">
+              {% if not d.max_ms %}<label class="field">{{ d.name|status_label }} maximum response (ms)<input type="number" name="max_ms_{{ d.name }}" min="1" required></label>{% endif %}
+              {% if not d.trace %}<label class="field">{{ d.name|status_label }} signed trace SHA-256<input name="trace_{{ d.name }}" pattern="[0-9a-f]{64}" required></label>{% endif %}
+            </div>{% endif %}{% endfor %}
+            <label class="field">Signed sign-off sheet (photo or PDF)<input type="file" name="signoff" accept="image/*,application/pdf" required></label>
+            <label><input type="checkbox" name="attest" value="yes" required> I checked these results against the analyzer printout and signed off this machine.</label>
           </fieldset>
-          <div><button class="btn" name="action" value="activate">Activate bench-verified instrument</button></div>
+          <div><button class="btn" name="action" value="activate">Activate machine</button></div>
         </form>
-      {% elif not dashboard.demo %}<p class="alert">Bench qualification for the configured directions is required before activation.</p>{% endif %}
+      {% elif not dashboard.demo %}<p class="alert warning">The {{ machine.profile }} profile is still a draft (not bench-verified), so this machine can’t be activated yet.</p>{% endif %}
+      </div></section>
     {% endif %}
     {% if permissions.manage %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="paused" value="{% if machine.source_paused %}no{% else %}yes{% endif %}">
       <button class="btn btn-secondary" name="action" value="machine-hold">{% if machine.source_paused %}Resume instrument{% else %}Pause instrument{% endif %}</button>

@@ -453,3 +453,58 @@ func TestADXAutochemAckAndQueryNotFound(t *testing.T) {
 		<-done
 	}
 }
+func TestListenerReportsBlockedPortRefusedPeerAndTiming(t *testing.T) {
+	held, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer held.Close()
+	a := &agent{store: storage(t), health: map[string]heartbeat{}, active: map[string]int{}}
+	d := peer("cbc-hl7-v1", "cbc")
+	d.Connection.Listen = held.Addr().String()
+	if e := a.listen(context.Background(), d); !errors.Is(e, errListen) || a.health["cbc"].LastError != "port_in_use" {
+		t.Fatalf("blocked port not reported: %v %q", e, a.health["cbc"].LastError)
+	}
+	held.Close()
+	d.Connection.PeerIP = "192.0.2.10"
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.listen(ctx, d) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && a.stat("cbc").RefusedPeer == "" {
+		if c, e := net.Dial("tcp", d.Connection.Listen); e == nil {
+			c.Close()
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if h := a.stat("cbc"); h.RefusedPeer != "127.0.0.1" || !h.Listening {
+		t.Fatalf("refused peer not reported: %+v", h)
+	}
+	cancel()
+	<-done
+	if a.stat("cbc").Listening {
+		t.Fatal("listener still reported after stop")
+	}
+	// A session records how long the gateway took to answer.
+	c, up := net.Pipe()
+	go func() { _ = a.session(context.Background(), peer("cbc-hl7-v1", "cbc"), up) }()
+	_ = c.SetDeadline(time.Now().Add(time.Second))
+	if _, e := c.Write([]byte(vectors(t, "cbc")["result"])); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := readMLLP(bufio.NewReader(c)); e != nil {
+		t.Fatal(e)
+	}
+	c.Close()
+	for time.Now().Before(deadline) && a.stat("cbc").MaxResponseMS == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.stat("cbc").MaxResponseMS < 1 {
+		t.Fatal("response time not measured")
+	}
+}
+func (a *agent) stat(id string) heartbeat {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.health[id]
+}
