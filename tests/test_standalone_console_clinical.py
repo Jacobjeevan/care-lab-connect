@@ -150,14 +150,14 @@ class ClinicalConsoleTests(TestCase):
             f"https://care.example.test/facility/{FACILITY}/patient/{self.patient}/diagnostic_reports/{self.report}",
             Inputs(page.content).links,
         )
-        self.assertContains(page, "Result provenance")
+        self.assertContains(page, "Where this result came from")
         none = self.post(
             self.worklist,
             "filter-work",
             search="NOT-THIS-TUBE",
             instrument=str(self.dev.pk),
         )
-        self.assertContains(none, "No matching assignments")
+        self.assertContains(none, "No matching samples")
         self.assertNotContains(none, self.work.accession)
         self.assertTrue(
             all(self.work.accession not in link for link in Inputs(page.content).links)
@@ -326,7 +326,7 @@ class ClinicalConsoleTests(TestCase):
         care.panel_by_slug.return_value = panel
         with patch("standalone.clinical.client", return_value=care):
             scan = self.post(self.worklist, "find-tube", accession=self.work.accession)
-            self.assertContains(scan, "Scanned accession")
+            self.assertContains(scan, "Scanned sample ID")
             self.assertContains(scan, "White cell count")
             self.assertContains(scan, "Additional test")
             posted = {"accession": self.work.accession, "specimen_id": self.specimen}

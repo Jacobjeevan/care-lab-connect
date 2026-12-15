@@ -30,9 +30,9 @@ SECTIONS = {
     "bench-overview": ("Bench overview", "console_overview"),
     "worklist": ("Worklist", "console_clinical"),
     "clinical-review": ("Clinical review", "console_clinical"),
-    "machine-setup": ("Machine setup", "console_setup"),
     "mapping-approvals": ("Mapping approvals", "console_setup"),
     "facility-setup": ("Facility setup", "console_setup"),
+    "settings": ("Settings", "console_setup"),
 }
 OVERVIEW = "bench-overview"
 ASSETS = {
@@ -262,6 +262,13 @@ def facility_page(request, facility):
     if not grants["read"]:
         return _error(request, 403, "Access to this facility is not authorized.")
     tab = request.GET.get("tab") or OVERVIEW
+    if tab == "machine-setup" and request.method == "GET":
+        # Machine setup became step 3 of Facility setup; keep old links working.
+        query = request.GET.copy()
+        query["tab"] = "facility-setup"
+        if "machine" in query:
+            query["step"] = "3"
+        return HttpResponseRedirect(request.path + "?" + query.urlencode())
     if tab not in SECTIONS:
         return _error(request, 404, "This console section was not found.")
     if tab == "clinical-review" and not grants["review"]:

@@ -16,11 +16,11 @@ from tests.standalone_acceptance.client import STATE, load, loopback
 
 SECTIONS = (
     "Bench overview",
-    "Machine setup",
     "Worklist",
     "Clinical review",
     "Mapping approvals",
     "Facility setup",
+    "Settings",
 )
 
 
@@ -135,7 +135,7 @@ def operator_journey(browser, app, care, shot, passed):
             page.get_by_role("heading", name="Bench overview", exact=True)
         ).to_be_visible()
         assert urlsplit(page.url).path.rstrip("/") == urlsplit(facility).path
-        expect(page.get_by_text("Instruments", exact=True).first).to_be_visible()
+        expect(page.get_by_text("Analyzers", exact=True).first).to_be_visible()
         assert page.locator("script[src]").count() == 0
         page.wait_for_load_state("load")
         for asset in ("care-tokens.css", "console.css"):
@@ -156,7 +156,7 @@ def operator_journey(browser, app, care, shot, passed):
             if name == "Bench overview":
                 shot("standalone-mobile", page)
         page.set_viewport_size({"width": 1440, "height": 1000})
-        visit(page, "Machine setup")
+        visit(page, "Facility setup")
         previous = page.url
         visit(page, "Worklist")
         page.go_back()
@@ -170,18 +170,18 @@ def operator_journey(browser, app, care, shot, passed):
         passed.append(
             "Verified real CARE specimen and observation requirements, a conflicting assay mapping, and a saved machine activity after reload"
         )
-        visit(page, "Facility setup")
+        visit(page, "Settings")
         native_gateway(page, app)
         passed.append(
             "Issued a gateway credential through an HTML form, authenticated a real native Go process over TLS and revoked it"
         )
         visit(page, "Worklist")
         sample = seed["orders"]["send"]
-        scan = page.get_by_label("Accession or short barcode", exact=True)
+        scan = page.get_by_label("Sample ID or short barcode", exact=True)
         scan.fill(sample["accession"])
         page.get_by_role("button", name="Find tube", exact=True).click()
         expect(
-            page.get_by_role("status").filter(has_text="Scanned accession")
+            page.get_by_role("status").filter(has_text="Scanned sample ID")
         ).to_contain_text(sample["accession"])
         alias = "S" + sample["specimen"].replace("-", "")[-6:]
         assert len(alias) < len(sample["accession"])
@@ -191,13 +191,13 @@ def operator_journey(browser, app, care, shot, passed):
         scan.fill(alias)
         page.get_by_role("button", name="Find tube", exact=True).click()
         expect(
-            page.get_by_role("status").filter(has_text="Scanned accession")
+            page.get_by_role("status").filter(has_text="Scanned sample ID")
         ).to_contain_text(sample["accession"])
         passed.append(
             "Approved a short barcode and resolved it back to the original collected CARE tube"
         )
 
-        page.get_by_label("Find accession", exact=True).fill(sample["accession"])
+        page.get_by_label("Find sample ID", exact=True).fill(sample["accession"])
         page.get_by_role("button", name="Apply filters", exact=True).click()
         row = (
             page.get_by_role("row")
@@ -216,9 +216,9 @@ def operator_journey(browser, app, care, shot, passed):
             "href"
         )
         assert order_url and urlsplit(order_url).netloc == urlsplit(care).netloc
-        row.get_by_role("button", name="Result provenance", exact=True).click()
+        row.get_by_role("button", name="Where this result came from").first.click()
         expect(
-            page.get_by_role("heading", name="Instrument result provenance", exact=True)
+            page.get_by_role("heading", name="Where this result came from", exact=True)
         ).to_be_visible()
         expect(
             page.get_by_text(re.compile(r"14(?:\.0+)?\s*g/dL")).first

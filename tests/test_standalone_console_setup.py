@@ -84,7 +84,7 @@ class SetupConfirmationTests(TestCase):
             source_code="WBC",
             definition_id=definition["id"],
         )
-        self.assertContains(response, "Mapping preview")
+        self.assertContains(response, "Match preview")
         return response.context["mapping_review"], response.context["mapping"][
             "expected_version"
         ]
@@ -145,7 +145,7 @@ class SetupConfirmationTests(TestCase):
         )
 
     def test_revoked_gateway_allows_only_confirmed_release(self):
-        self.url = f"/facilities/{FACILITY}?tab=machine-setup"
+        self.url = f"/facilities/{FACILITY}?tab=facility-setup&machine={self.machine.pk}&step=3"
         self.machine.gateway.revoked = True
         self.machine.gateway.save(update_fields=["revoked"])
         self.machine.activity_revision = 4
@@ -165,13 +165,13 @@ class SetupConfirmationTests(TestCase):
             side_effect=AssertionError("A revoked machine has no catalogue editor."),
         ):
             initial = self.browser.get(self.url)
-            self.assertContains(initial, "Review release of all activities")
-            self.assertNotContains(initial, "Find CARE activities")
+            self.assertContains(initial, "Review release of all tests")
+            self.assertNotContains(initial, "Find CARE tests")
             self.assertEqual(
                 self.post(action="review-requirements", revision="4").status_code, 400
             )
             review = self.post(action="review-release", revision="4")
-        self.assertContains(review, "Remove all activities and stop automatic routing")
+        self.assertContains(review, "Remove all tests and stop sending")
         state = review.context["review_state"]
         self.assertEqual(
             self.post(action="save-setup", review_state=state).status_code, 400
@@ -198,10 +198,9 @@ class SetupConfirmationTests(TestCase):
     LABCONNECT_TENANT="configuration", LABCONNECT_FACILITY_ID=ACTIVITY_FACILITY
 )
 class ComponentSetupFormTests(SetupActivities, APITestCase):
-    url = f"/facilities/{ACTIVITY_FACILITY}?tab=machine-setup"
-
     def test_each_component_is_a_selectable_row_and_saves(self):
         self.results_only_adx()
+        self.url = f"/facilities/{ACTIVITY_FACILITY}?tab=facility-setup&machine={self.device.pk}&step=3"
         diff = self.differential()
         self.panel["observation_result_requirements"].append(diff)
         browser = Client(enforce_csrf_checks=True)

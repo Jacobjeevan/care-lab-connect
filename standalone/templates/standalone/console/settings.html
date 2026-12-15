@@ -1,0 +1,49 @@
+{% extends "standalone/console/base.html" %}
+{% load console_display %}
+{% block content %}
+<div class="stack">
+{% if confirm_gateway %}
+<section class="panel stack" aria-labelledby="confirm-heading">
+  <h2 id="confirm-heading">{% if gateway_operation == "rotate" %}Issue a new connection code for{% else %}Disconnect{% endif %} {{ confirm_gateway.name }}?</h2>
+  <p>{% if gateway_operation == "rotate" %}The lab PC stops working until the new code is entered on it.{% else %}The lab PC stops sending results until it is connected again with a new code.{% endif %}</p>
+  <form method="post" class="row">{% csrf_token %}<input type="hidden" name="gateway" value="{{ confirm_gateway.id }}">
+    <a class="btn btn-secondary" href="{{ console_path }}?tab=settings">Cancel</a>
+    <button class="btn btn-danger" name="action" value="confirm-{{ gateway_operation }}">{% if gateway_operation == "rotate" %}Issue new code{% else %}Disconnect{% endif %}</button>
+  </form>
+</section>
+{% else %}
+<section class="panel stack" aria-labelledby="gateways-heading">
+  <div class="panel-head"><div><h2 id="gateways-heading">Lab PC connections</h2><p class="muted">Each lab PC runs a gateway that passes analyzer results to Lab Connect.</p></div>
+    {% if permissions.manage and not connect and not issued %}<a class="btn btn-secondary" href="{{ console_path }}?tab=settings&amp;connect=1">Connect another lab PC</a>{% endif %}</div>
+  {% if dashboard.gateways %}<div class="table-wrap"><table><thead><tr><th scope="col">Lab PC</th><th scope="col">Last contact</th><th scope="col">Status</th>{% if permissions.manage %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
+  <tbody>{% for g in dashboard.gateways %}<tr>
+    <th scope="row">{{ g.name }}</th><td>{{ g.last_seen|display_time }}</td>
+    <td>{% if g.revoked %}<span class="badge">Disconnected</span>{% elif g.id|stringformat:"s" in online %}<span class="badge success">Connected</span>{% elif g.last_seen %}<span class="badge warning">Not responding</span>{% else %}<span class="badge warning">Waiting to connect</span>{% endif %}</td>
+    {% if permissions.manage %}<td><form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="gateway" value="{{ g.id }}">
+      <button class="btn-link" name="action" value="rotate">{% if g.revoked %}Reconnect{% else %}Issue new code{% endif %}<span class="sr-only"> for {{ g.name }}</span></button>
+      {% if not g.revoked %}<button class="btn-link btn-danger" name="action" value="revoke">Disconnect<span class="sr-only"> {{ g.name }}</span></button>{% endif %}
+    </form></td>{% endif %}
+  </tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No lab PCs connected.</p>{% endif %}
+</section>
+{% if connect or issued %}
+<section class="panel stack" aria-labelledby="connect-heading">
+  <h2 id="connect-heading">{% if connect %}Connect another lab PC{% else %}New connection code{% endif %}</h2>
+  {% if not issued %}<p>Get a one-time code, then enter it when setting up that computer.</p>{% endif %}
+  {% include "standalone/console/setup_enrol.html" with hide_url=console_path|add:"?tab=settings" %}
+  {% if not issued %}<p><a href="{{ console_path }}?tab=settings">Cancel</a></p>{% endif %}
+</section>
+{% endif %}
+{% if permissions.manage and holds %}
+<section class="panel stack" aria-labelledby="profiles-heading">
+  <div class="panel-head"><div><h2 id="profiles-heading">Holds by analyzer model</h2><p class="muted">Pause every analyzer of one model at once, for example after a recall notice.</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th scope="col">Model</th><th scope="col">Analyzers</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+    <tbody>{% for h in holds %}<tr><th scope="row">{{ h.model }}</th><td>{{ h.names|join:", " }}</td><td>{% if h.paused %}<span class="badge warning">Paused</span>{% else %}<span class="badge success">Running</span>{% endif %}</td>
+      <td><form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="profile" value="{{ h.id }}"><input type="hidden" name="paused" value="{% if h.paused %}no{% else %}yes{% endif %}">
+        <button class="btn-link{% if not h.paused %} btn-danger{% endif %}" name="action" value="profile-hold">{% if h.paused %}Resume this model{% else %}Pause this model{% endif %}<span class="sr-only"> ({{ h.model }})</span></button>
+      </form></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

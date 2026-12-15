@@ -71,8 +71,8 @@ class SetupActivities(TestCase):
         self.panels = {"cbc": self.panel}
         self.remote = Mock()
         self.remote.panel_by_slug.side_effect = self.panels.get
-        self.remote.specimen_definition.side_effect = (
-            lambda slug: self.specimen if slug == "edta" else None
+        self.remote.specimen_definition.side_effect = lambda slug: (
+            self.specimen if slug == "edta" else None
         )
         self.remote.activities.return_value = [self.panel]
         self.remote.observation_definition.side_effect = lambda slug: next(

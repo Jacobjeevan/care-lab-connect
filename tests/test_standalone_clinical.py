@@ -375,8 +375,8 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         remote.label.side_effect = lambda code: (
             ("found", (self.order, self.tube)) if code == "1960" else ("missing", None)
         )
-        remote.order.side_effect = (
-            lambda pk: self.order if str(pk) == self.order["id"] else None
+        remote.order.side_effect = lambda pk: (
+            self.order if str(pk) == self.order["id"] else None
         )
         remote.panel.side_effect = lambda order: self.panel
         remote.reports.side_effect = lambda patient, order_id: [

@@ -161,3 +161,14 @@ class AdxHeme340Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MockAnalyzerTests(unittest.TestCase):
+    def test_mock_result_parses(self):
+        from datetime import datetime
+
+        from simulators.mock_adx340 import message
+
+        run = parse_result(ADX, message(2001, 7, datetime(2026, 12, 14, 9, 30)))
+        self.assertEqual(run["accession"], "2001")
+        self.assertIn("HGB", analytes(run))

@@ -1,6 +1,7 @@
 """Server-rendered operator forms for instrument configuration and qualification."""
 
 import hashlib
+from datetime import timedelta
 from typing import Any, Never
 
 from django.core import signing
@@ -12,27 +13,54 @@ from .activity_config import MANUAL, row_key
 from .console import ConsoleError
 from .models import Mapping
 from .operators import operator_identifier, tenant
+from .templatetags.console_display import timestamp
 
-PROFILE_IDS = ("cbc-hl7-v1", "chem-astm-v1", "adx-heme-340-v1", "adx-autochem-200-v1")
+PROFILE_IDS = (
+    "cbc-hl7-v1",
+    "chem-astm-v1",
+    "adx-heme-340-v1",
+    "adx-autochem-200-v1",
+)
 MODES = {
-    "query": "Barcode query",
-    "push": "Automatic order delivery",
+    "query": "Analyzer looks up orders by barcode",
+    "push": "Orders sent automatically",
     "results": "Results only",
 }
 STATES = {
-    "active": "Automatic",
+    "active": "Live",
     "paused": "On hold",
-    "commissioning": "Commissioning required",
-    "needs_activity": "Setup required",
-    "revoked": "Gateway revoked",
-    "legacy": "Legacy configuration",
+    "commissioning": "Needs test sample",
+    "needs_activity": "Needs tests checked",
+    "revoked": "Lab PC disconnected",
+    "legacy": "Older setup",
+}
+# Plain names for each direction on the sign-off form.
+DIRECTIONS = {
+    "results": "Results",
+    "query": "Barcode order lookups",
+    "push": "Orders sent automatically",
+}
+STEPS = (
+    "Connect the lab PC",
+    "Choose the analyzer",
+    "Check test names and units",
+    "Send a test sample",
+    "Go live",
+)
+MACHINE_ACTIONS = {
+    "find-activities",
+    "review-requirements",
+    "review-release",
+    "review-changes",
+    "save-setup",
+    "edit-selection",
 }
 SIGNOFF_LIMIT = 10 * 1024 * 1024
 MAPPING_STATES = {
-    "approved": "Previously approved",
-    "matched": "Profile match",
-    "select": "Select an assay",
-    "conflict": "Conflicting mapping",
+    "approved": "Matched before",
+    "matched": "Matched",
+    "select": "Choose analyzer test",
+    "conflict": "Needs attention",
     "manual": "Entered in CARE",
 }
 
@@ -64,13 +92,6 @@ def _unstamp(value, purpose):
         raise ConsoleError(
             400, "This form is invalid. Reopen the page and review again."
         ) from None
-
-
-def _machine(dashboard, identity, default_first=False):
-    devices = dashboard["devices"]
-    if identity:
-        return _find(devices, identity, "Choose a machine at this facility.")
-    return devices[0] if devices and (default_first or len(devices) == 1) else None
 
 
 def _profile(identity):
@@ -117,7 +138,7 @@ def _machine_page(dashboard, api, machine, query="", selected=None, catalog=True
 def _selection(post):
     options = post.getlist("activity")
     if len(options) > 50:
-        _fail("Choose up to 50 CARE activities.")
+        _fail("Choose up to 50 CARE tests.")
     return [_unstamp(option, "activity") for option in options]
 
 
@@ -129,7 +150,7 @@ def _choices(post):
             values = set(post.getlist(name))
             if len(values) != 1:
                 _fail(
-                    "Use the same choice for a requirement shared by several activities."
+                    "Use the same choice wherever several CARE tests share a result or specimen."
                 )
             choices[key if prefix == "assay" else "specimen|" + key] = values.pop()
     return choices
@@ -157,6 +178,20 @@ def _review(
         ],
     }
     plan = api("lc-activity-preview", method="POST", data=payload, pk=machine["id"])
+    # With one machine specimen there is nothing to choose: use it and preview again.
+    only = plan["specimen_options"]
+    unset = {
+        spec["type"]
+        for panel in plan["activities"]
+        for spec in panel["specimens"]
+        if spec["choosable"] and not spec["machine"] and spec["type"] not in specimens
+    }
+    if len(only) == 1 and unset:
+        specimens = {**specimens, **dict.fromkeys(unset, only[0])}
+        payload["specimens"] += [
+            {"care_code": care, "specimen": only[0]} for care in sorted(unset)
+        ]
+        plan = api("lc-activity-preview", method="POST", data=payload, pk=machine["id"])
     choices = {}
     shown = {}
     for panel in plan["activities"]:
@@ -182,6 +217,14 @@ def _review(
         "token": plan["preview_token"],
         "revision": plan["expected_revision"],
         "query": query,
+        # Anything the approver should look at before saving: blockers or row notes.
+        "blocked": bool(plan["blockers"]),
+        "flagged": bool(plan["blockers"])
+        or any(
+            row.get("reason")
+            for panel in plan["activities"]
+            for row in panel["observations"]
+        ),
     }
     context = _machine_page(dashboard, api, machine, query, selected, catalog=False)
     context.update(
@@ -206,10 +249,12 @@ def _machine_action(request, dashboard, api):
         if str(revision) != post.get("revision"):
             raise ConsoleError(
                 409,
-                "This machine changed. Reopen Machine setup and review its current activities.",
+                "This analyzer changed. Reopen its test names and units and review them again.",
             )
         if revoked != (op == "review-release"):
-            _fail("A revoked machine can only release its saved activities.")
+            _fail(
+                "This analyzer’s lab PC was revoked, so its saved tests can only be released."
+            )
         selected = [] if revoked else _selection(post)
         query = post.get("title", "")[:160]
         if op == "find-activities":
@@ -219,7 +264,7 @@ def _machine_action(request, dashboard, api):
             and not machine["activities"]
             and machine["automation"]["state"] != "legacy"
         ):
-            _fail("Choose at least one activity for this machine.")
+            _fail("Choose at least one CARE test for this analyzer.")
         return _review(request, dashboard, api, machine, selected, {}, query)
     if op not in {"review-changes", "save-setup", "edit-selection"}:
         _fail("Choose a machine setup action.")
@@ -236,12 +281,17 @@ def _machine_action(request, dashboard, api):
             "The machine configuration changed. Load the latest setup before continuing.",
         )
     if revoked and state["selected"]:
-        _fail("This gateway is revoked. Review release of its saved activities.")
+        _fail("This analyzer’s lab PC was revoked. Review releasing its saved tests.")
     if op == "edit-selection":
         return _machine_page(dashboard, api, machine, state["query"], state["selected"])
     if set(choices) != set(state["choices"]):
         _fail("Reload the complete mapping review.")
-    if op == "review-changes" or choices != state["choices"]:
+    # A save on a blocked review re-checks it rather than failing at the API.
+    if (
+        op == "review-changes"
+        or choices != state["choices"]
+        or (op == "save-setup" and state.get("blocked"))
+    ):
         overrides = {
             row_key(o["definition_id"], o.get("component_code", "")): o["source_code"]
             for o in state["payload"]["overrides"]
@@ -267,12 +317,20 @@ def _machine_action(request, dashboard, api):
             specimens,
         )
         if op == "save-setup":
+            fresh = _unstamp(context["review_state"], "machine-review")
+            # A change that checks out clean saves in the same click.
+            if fresh["selected"] and not fresh["flagged"]:
+                return _approve(api, machine, fresh)
             context["setup_notice"] = (
-                "The assay choices changed. Review the updated mappings before saving."
+                "Your changes were checked. Look over the notes below, then save again."
             )
         return context
     if not state["selected"] and post.get("confirm_release") != "yes":
-        _fail("Confirm removal of all activities before saving.")
+        _fail("Confirm removing all tests before saving.")
+    return _approve(api, machine, state)
+
+
+def _approve(api, machine, state):
     api(
         "lc-activity-approve",
         method="POST",
@@ -284,55 +342,165 @@ def _machine_action(request, dashboard, api):
         },
     )
     message = (
-        "Machine setup saved."
+        "Test names and units saved."
         if state["selected"]
-        else "Machine setup saved. Automatic routing is on hold."
+        else "Test names and units saved. Automatic routing is on hold."
     )
     return api.redirect(message, machine=machine["id"])
 
 
-def _facility_page(dashboard, identity="", profile_id=""):
-    profile = _profile(profile_id or PROFILE_IDS[0])
-    machine = _machine(dashboard, identity, default_first=True)
+def _online(gateway):
+    """Heard from in the last two minutes; the gateway checks in every few seconds."""
+    seen = timestamp(gateway["last_seen"])
+    return bool(seen) and timezone.now() - seen < timedelta(minutes=2)
+
+
+def _step(machine):
+    """The first unfinished setup step for a bound analyzer."""
+    if machine["activity_revision"] is not None and not machine["activities"]:
+        return 3
+    if machine["status"] == "draft":
+        return 5 if (machine["commissioning"] or {}).get("connection_ok") else 4
+    return 5
+
+
+def _overview(dashboard, api):
+    models = {i: _profile(i)["model"] for i in PROFILE_IDS}
+    return {
+        "analyzers": [
+            {
+                **d,
+                "model": models.get(d["profile"], d["profile"]),
+                "state_name": STATES[d["automation"]["state"]],
+                "live": d["status"] != "draft",
+                "next": STEPS[_step(d) - 1],
+                "url": api.url(machine=d["id"]),
+            }
+            for d in dashboard["devices"]
+        ],
+        "add_url": api.url(add=1),
+    }
+
+
+def _facility_page(dashboard, api, params, catalog=True, step=None):
+    identity = params.get("machine", "")
+    if not identity and not params.get("add"):
+        return _overview(dashboard, api)
+    machine = (
+        _find(dashboard["devices"], identity, "Choose a machine at this facility.")
+        if identity
+        else None
+    )
+    gateways = [
+        {**g, "online": _online(g)} for g in dashboard["gateways"] if not g["revoked"]
+    ]
+    current = _step(machine) if machine else (2 if gateways else 1)
+    if step is None:
+        asked = params.get("step", "")
+        step = int(asked) if asked in {"1", "2", "3", "4", "5"} else current
+    if not machine:
+        step = min(step, current)
+    where = {"machine": machine["id"]} if machine else {"add": 1}
+    done = [bool(gateways), bool(machine), False, False, False]
+    if machine:
+        tested = (machine["commissioning"] or {}).get("connection_ok")
+        live = machine["status"] != "draft"
+        done[2:] = [
+            machine["activity_revision"] is None or bool(machine["activities"]),
+            bool(tested) or live,
+            live,
+        ]
+    context = {
+        "step": step,
+        "step_name": STEPS[step - 1],
+        "steps": [
+            {
+                "n": n,
+                "label": label,
+                "done": done[n - 1],
+                "url": api.url(**where, step=n) if machine or n <= current else "",
+            }
+            for n, label in enumerate(STEPS, 1)
+        ],
+        "machine": machine,
+        "available_gateways": gateways,
+        "next_url": api.url(**where, step=step + 1) if step < len(STEPS) else "",
+    }
+    if not machine:
+        profile = _profile(params.get("profile") or PROFILE_IDS[0])
+        caps = profile["capabilities"]
+        context.update(
+            profile=profile,
+            profiles=[_profile(i) for i in PROFILE_IDS],
+            modes=[
+                (key, label, caps[key]["evidence"] == "draft")
+                for key, label in MODES.items()
+                if caps[key]["supported"]
+            ],
+            # A draft workflow can never go live, so start on one that can.
+            default_mode=next(
+                (
+                    k
+                    for k in MODES
+                    if caps[k]["supported"] and caps[k]["evidence"] != "draft"
+                ),
+                "",
+            ),
+        )
+        return context
+    model = _profile(machine["profile"])
+    query = params.get("title", "")[:160]
+    context.update(
+        _machine_page(dashboard, api, machine, query, catalog=catalog and step == 3)
+    )
+    context.update(
+        gateway_name=next(
+            (
+                g["name"]
+                for g in dashboard["gateways"]
+                if str(g["id"]) == str(machine["gateway_id"])
+            ),
+            "",
+        ),
+        test_receipts=[
+            r
+            for r in dashboard["receipts"]
+            if str(r["device_id"]) == str(machine["id"])
+            and r["status"] == "commissioning"
+        ],
+        machine_profile=model,
+        unverified=[
+            c
+            for c in machine["capabilities"]
+            if model["capabilities"][c]["evidence"] != "bench-verified"
+        ],
+        direction_fields=_directions(machine, model),
+        host_mode=MODES[machine["mode"]],
+        today=timezone.localdate().isoformat(),
+    )
+    return context
+
+
+def _settings_page(dashboard, connect=False):
+    models = {i: _profile(i)["model"] for i in PROFILE_IDS}
     holds: dict[str, dict[str, Any]] = {}
     for d in dashboard["devices"]:
         hold = holds.setdefault(
-            d["profile"], {"id": d["profile"], "names": [], "paused": False}
+            d["profile"],
+            {
+                "id": d["profile"],
+                "model": models.get(d["profile"], d["profile"]),
+                "names": [],
+                "paused": False,
+            },
         )
         hold["names"].append(d["name"])
         hold["paused"] |= bool(d["profile_paused"])
-    context = {
-        "machine": machine,
-        "profile": profile,
-        "profiles": [_profile(i) for i in PROFILE_IDS],
-        "modes": [
-            (key, label)
-            for key, label in MODES.items()
-            if profile["capabilities"][key]["supported"]
-        ],
-        "available_gateways": [g for g in dashboard["gateways"] if not g["revoked"]],
+    return {
+        "connect": connect,
         "holds": list(holds.values()),
+        "online": [str(g["id"]) for g in dashboard["gateways"] if _online(g)],
     }
-    if machine:
-        model = _profile(machine["profile"])
-        context.update(
-            test_receipts=[
-                r
-                for r in dashboard["receipts"]
-                if str(r["device_id"]) == str(machine["id"])
-                and r["status"] == "commissioning"
-            ],
-            machine_profile=model,
-            unverified=[
-                c
-                for c in machine["capabilities"]
-                if model["capabilities"][c]["evidence"] != "bench-verified"
-            ],
-            direction_fields=_directions(machine, model),
-            host_mode=MODES[machine["mode"]],
-            today=timezone.localdate().isoformat(),
-        )
-    return context
 
 
 def _directions(machine, model):
@@ -347,6 +515,7 @@ def _directions(machine, model):
             # The gateway times its own replies; push acceptance is the analyzer's and is entered.
             "max_ms": measured if c != "push" else None,
             "trace": trace,
+            "label": DIRECTIONS.get(c, c.capitalize()),
         }
         for c in machine["capabilities"]
     ]
@@ -377,7 +546,7 @@ def _facility_action(request, dashboard, api):
         result = api("lc-" + action_name, method="POST", pk=gateway["id"], data={})
         if action_name == "rotate":
             return {"issued": result}
-        return api.redirect("Gateway access revoked.")
+        return api.redirect("Lab PC disconnected.")
     if op == "bind":
         profile = _profile(post.get("profile"))
         mode = post.get("mode", "")
@@ -405,7 +574,8 @@ def _facility_action(request, dashboard, api):
             },
         )
         return api.redirect(
-            "Instrument bound in draft.", machine=device["id"], profile=profile["id"]
+            "Analyzer added. Next, check its test names and units.",
+            machine=device["id"],
         )
     if op == "profile-hold":
         profile = _profile(post.get("profile"))
@@ -417,9 +587,9 @@ def _facility_action(request, dashboard, api):
             data={"paused": value},
         )
         return api.redirect(
-            "Profile paused at this facility."
+            "Model paused at this facility."
             if value
-            else "Profile hold lifted. Individual instrument holds still apply."
+            else "Model resumed. Analyzers paused one by one stay paused."
         )
     machine = _find(
         dashboard["devices"], post.get("machine"), "Select a machine at this facility."
@@ -428,7 +598,7 @@ def _facility_action(request, dashboard, api):
         value = _hold(post)
         api("lc-pause", method="POST", pk=machine["id"], data={"paused": value})
         return api.redirect(
-            "Instrument paused." if value else "Individual instrument hold lifted.",
+            "Analyzer paused." if value else "Analyzer resumed.",
             machine=machine["id"],
         )
     if op == "edit-connection":
@@ -441,9 +611,11 @@ def _facility_action(request, dashboard, api):
             pk=machine["id"],
             data={"connection": connection},
         )
+        back = post.get("step", "")
         return api.redirect(
-            "Connection saved. The gateway applies it within a minute.",
+            "Connection saved. The lab PC picks it up within a minute.",
             machine=machine["id"],
+            **({"step": back} if back in {"2", "4"} else {}),
         )
     if op == "inspect-receipt":
         api(
@@ -456,7 +628,12 @@ def _facility_action(request, dashboard, api):
                 "connection_ok": post.get("connection_ok") == "yes",
             },
         )
-        return api.redirect("Commissioning receipt inspected.", machine=machine["id"])
+        # Stay on the sample step so the results can be compared with the printout.
+        return api.redirect(
+            "Test sample checked. Compare the results below with the analyzer printout.",
+            machine=machine["id"],
+            step=4,
+        )
     if op == "activate":
         level = post.get("level")
         payload = {"level": level}
@@ -466,7 +643,7 @@ def _facility_action(request, dashboard, api):
             if not signoff or signoff.size > SIGNOFF_LIMIT:
                 _fail("Attach the signed sign-off sheet (up to 10 MB).")
             if post.get("attest") != "yes":
-                _fail("Confirm that you signed off this machine.")
+                _fail("Confirm that you signed off this analyzer.")
             digest = hashlib.sha256()
             for chunk in signoff.chunks():
                 digest.update(chunk)
@@ -490,7 +667,8 @@ def _facility_action(request, dashboard, api):
             }
             payload["evidence"] = evidence
         api("lc-activate", method="POST", pk=machine["id"], data=payload)
-        return api.redirect("Qualification recorded.", machine=machine["id"])
+        # Step 5 itself says the analyzer is live; no banner on top of it.
+        return api.redirect(machine=machine["id"])
     _fail("Choose a facility setup action.")
 
 
@@ -520,6 +698,13 @@ def _mapping_page(dashboard, api, identity="", query=""):
             outgoing=bool({"push", "query"}.intersection(machine["capabilities"])),
             definitions=definitions,
         )
+    if (
+        dashboard["mappings"]
+        and not definitions
+        and dashboard["permissions"]["approve"]
+    ):
+        # The history table names CARE tests even when no older-style analyzer is open.
+        definitions = api("lc-definitions", query={"title": ""})["results"]
     titles = {str(d["id"]): d["title"] for d in definitions}
     devices_by_id = {str(d["id"]): d["name"] for d in dashboard["devices"]}
     context["history"] = [
@@ -527,7 +712,7 @@ def _mapping_page(dashboard, api, identity="", query=""):
             **row,
             "machine_name": devices_by_id.get(str(row["device_id"])),
             "definition_name": titles.get(
-                str(row["definition_id"]), row["definition_id"]
+                str(row["definition_id"]), "CARE test not found"
             ),
         }
         for row in dashboard["mappings"]
@@ -545,7 +730,7 @@ def _mapping_action(request, dashboard, api):
         machine["activity_revision"] is not None
         or machine["automation"]["state"] == "revoked"
     ):
-        _fail("Update this instrument’s activity-based mappings in Machine setup.")
+        _fail("Update this analyzer’s test names and units in Facility setup.")
     if post.get("action") == "save-mapping":
         stamp = _unstamp(post.get("mapping_review", ""), "mapping")
         if stamp["user"] != str(request.user.pk) or stamp["data"]["device_id"] != str(
@@ -608,23 +793,42 @@ def _mapping_action(request, dashboard, api):
     return context
 
 
-def page_context(request, tab, dashboard, api):
-    machine_id = request.GET.get("machine", "")
-    if tab == "machine-setup":
-        return _machine_page(
-            dashboard,
-            api,
-            _machine(dashboard, machine_id),
-            request.GET.get("title", "")[:160],
-        )
+def page_context(request, tab, dashboard, api, catalog=True, step=None):
     if tab == "facility-setup":
-        return _facility_page(dashboard, machine_id, request.GET.get("profile", ""))
-    return _mapping_page(dashboard, api, machine_id, request.GET.get("title", "")[:160])
+        params = request.GET.copy()
+        if request.method == "POST" and request.POST.get("machine"):
+            params["machine"] = request.POST["machine"]
+        context = _facility_page(dashboard, api, params, catalog, step)
+        # Waiting for the analyzer's first result: look again without a click.
+        if (
+            context.get("step") == 4
+            and request.method == "GET"
+            and not context["test_receipts"]
+        ):
+            context["auto_refresh"] = True
+        return context
+    if tab == "settings":
+        return _settings_page(dashboard, bool(request.GET.get("connect")))
+    return _mapping_page(
+        dashboard,
+        api,
+        request.GET.get("machine", ""),
+        request.GET.get("title", "")[:160],
+    )
 
 
 def action(request, tab, dashboard, api):
-    if tab == "machine-setup":
-        return _machine_action(request, dashboard, api)
-    if tab == "facility-setup":
-        return _facility_action(request, dashboard, api)
-    return _mapping_action(request, dashboard, api)
+    if tab == "mapping-approvals":
+        return _mapping_action(request, dashboard, api)
+    step = None
+    if tab == "facility-setup" and request.POST.get("action") in MACHINE_ACTIONS:
+        result = _machine_action(request, dashboard, api)
+        step = 3
+    else:
+        result = _facility_action(request, dashboard, api)
+    if not isinstance(result, dict):
+        return result
+    # Re-render the page the form came from, with the action's result on top.
+    context = page_context(request, tab, dashboard, api, catalog=False, step=step)
+    context.update(result)
+    return context
