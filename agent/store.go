@@ -267,6 +267,9 @@ type heartbeat struct {
 	QueueDepth    int        `json:"queue_depth"`
 	Oldest        *time.Time `json:"oldest_pending_at"`
 	LastError     string     `json:"last_error"`
+	Listening     bool       `json:"listening"`
+	RefusedPeer   string     `json:"refused_peer,omitempty"`
+	MaxResponseMS int        `json:"max_response_ms,omitempty"`
 }
 
 func (s *store) fillQueue(h map[string]*heartbeat) error {

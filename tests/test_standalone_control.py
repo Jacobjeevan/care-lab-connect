@@ -254,6 +254,78 @@ class StandaloneControlTests(APITestCase):
         self.assertEqual(activate().json()["status"], "simulated")
         self.assertEqual(Audit.objects.get(action="activated").actor, self.operator)
 
+    def test_test_runs_add_up_and_trace_hash_covers_them(self):
+        first = self.envelope()
+        second_raw = (
+            VECTORS["result"]
+            .replace("MSG-031", "MSG-032")
+            .replace("OBX|2|NM|HGB||9.400|g/dL|12-16|L|||P|||20260415115230\r", "")
+            .replace("<^0.30", "<^0.40")
+            .encode()
+        )
+        second = {
+            **self.envelope(),
+            "digest": hashlib.sha256(second_raw).hexdigest(),
+            "wire_b64": base64.b64encode(second_raw).decode(),
+        }
+        path = f"devices/{self.device.pk}/commission/"
+        ids, values = [], []
+        for body in (first, second):
+            receipt = self.edge_post("receipt", body).json()["receipt_id"]
+            ids.append(receipt)
+            preview = self.post(
+                path,
+                {"receipt_id": receipt, "barcode": "LC-00031", "connection_ok": True},
+            ).json()
+            values.append({a["code"]: a["value"] for a in preview["analytes"]})
+        # HGB stays from the first run; WBC is replaced by the re-run.
+        self.assertEqual(set(values[1]), {"WBC", "HGB"})
+        self.assertEqual(values[1]["HGB"], values[0]["HGB"])
+        self.assertNotEqual(values[1]["WBC"], values[0]["WBC"])
+        self.assertEqual(preview["receipt_ids"], ids)
+        self.assertEqual(
+            preview["trace_sha256"],
+            hashlib.sha256(VECTORS["result"].encode() + second_raw).hexdigest(),
+        )
+
+    def test_connection_edit_moves_push_address_with_the_peer(self):
+        path = f"devices/{self.device.pk}/connection/"
+        self.assertEqual(
+            self.post(path, {"connection": {"transport": "serial"}}).status_code, 400
+        )
+        self.assertEqual(
+            self.post(path, {"connection": {"peer_ip": "not-an-ip"}}).status_code, 400
+        )
+        moved = self.post(path, {"connection": {"peer_ip": "192.0.2.7"}})
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual(
+            moved.json()["connection"],
+            {
+                "transport": "mllp",
+                "listen": "127.0.0.1:30010",
+                "peer_ip": "192.0.2.7",
+                "push_address": "192.0.2.7:30011",
+            },
+        )
+        self.assertTrue(Audit.objects.filter(action="connection_changed").exists())
+        self.roles("review")
+        self.assertEqual(
+            self.post(path, {"connection": {"peer_ip": "192.0.2.8"}}).status_code, 403
+        )
+
+    def test_gateway_reports_listener_peer_and_timing(self):
+        beat = {
+            "id": str(self.device.pk),
+            "listening": False,
+            "last_error": "port_in_use",
+            "refused_peer": "192.0.2.9",
+            "max_response_ms": 41,
+        }
+        self.assertEqual(self.edge_post("config", {"devices": [beat]}).status_code, 200)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.telemetry["refused_peer"], "192.0.2.9")
+        self.assertEqual(self.device.telemetry["max_response_ms"], 41)
+
     def test_restored_simulated_device_is_held_outside_demo(self):
         self.device.status = "simulated"
         self.device.save(update_fields=["status"])

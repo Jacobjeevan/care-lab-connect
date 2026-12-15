@@ -14,7 +14,7 @@ from rest_framework.exceptions import ValidationError
 from labconnect.inputs import Input
 from labconnect.protocol import get_profile
 
-from .models import ActivityBinding, Mapping
+from .models import ActivityBinding, Mapping, SpecimenAlias, care_specimens
 from .services import Conflict, audit
 
 
@@ -25,17 +25,34 @@ class ActivityRef(Input):
 
 class AssayChoice(Input):
     definition_id = serializers.UUIDField()
+    component_code = serializers.CharField(
+        max_length=100, required=False, allow_blank=True, default=""
+    )
     source_code = serializers.CharField(max_length=80)
+
+
+# The operator's answer for a CARE observation this analyzer does not report (calculated, other bench).
+MANUAL = "not-from-this-machine"
+
+
+class SpecimenChoice(Input):
+    care_code = serializers.CharField(max_length=100)
+    specimen = serializers.CharField(max_length=100)
 
 
 class SelectionInput(Input):
     activities = ActivityRef(many=True, allow_empty=True, max_length=50)
     overrides = AssayChoice(many=True, required=False, max_length=300)
+    specimens = SpecimenChoice(many=True, required=False, max_length=20)
 
     def validate(self, data):
-        for key, identity_key in [("activities", "id"), ("overrides", "definition_id")]:
+        for key, identity in [
+            ("activities", lambda r: r["id"]),
+            ("overrides", lambda r: row_key(r["definition_id"], r["component_code"])),
+            ("specimens", lambda r: r["specimen"]),
+        ]:
             rows = data.get(key, [])
-            if len(rows) != len({row[identity_key] for row in rows}):
+            if len(rows) != len({identity(row) for row in rows}):
                 raise ValidationError(f"Each entry in {key} must be unique.")
         return data
 
@@ -58,8 +75,17 @@ def _coding(value):
     return [value.get("system", ""), value.get("code", ""), value.get("version", "")]
 
 
+def row_key(definition_id, component_code=""):
+    # One approval row per definition, or per component of a multi-value definition.
+    return f"{definition_id}|{component_code}" if component_code else str(definition_id)
+
+
+def component_code(component):
+    return _coding((component or {}).get("code"))[1]
+
+
 def observation_signature(d):
-    return [
+    signature = [
         d.get("id"),
         d.get("version"),
         d.get("status"),
@@ -69,6 +95,19 @@ def observation_signature(d):
         _coding(d.get("method")),
         (d.get("facility") or {}).get("id"),
     ]
+    if d.get("component"):
+        # Appended only when present so single-value fingerprints stay unchanged.
+        signature.append(
+            [
+                [
+                    _coding(c.get("code")),
+                    c.get("permitted_data_type"),
+                    _coding(c.get("permitted_unit")),
+                ]
+                for c in d["component"]
+            ]
+        )
+    return signature
 
 
 def panel_fingerprint(panel):
@@ -175,12 +214,30 @@ def activity_allows(device, panel):
     return activity_evidence(device, panel) is not None
 
 
+def manual_definitions(device, panel):
+    """CARE definitions the operator marked as entered in CARE, not sent by this machine."""
+    binding = _binding(device, panel) if device.activity_revision else None
+    if not binding or binding.fingerprint != panel_fingerprint(panel):
+        return set()
+    marked = {k.partition("|")[0] for k, a in binding.assays.items() if a.get("manual")}
+    sent = {
+        k.partition("|")[0] for k, a in binding.assays.items() if not a.get("manual")
+    }
+    return marked - sent
+
+
 def activity_mapping_ids(device, panel, definition_id):
     if device.activity_revision is None:
         return None
     binding = _binding(device, panel)
     if binding and binding.fingerprint == panel_fingerprint(panel):
-        return binding.assays.get(str(definition_id), {}).get("mapping_ids", [])
+        did = str(definition_id)
+        return [
+            mapping_id
+            for key, assay in binding.assays.items()
+            if key == did or key.startswith(did + "|")
+            for mapping_id in assay.get("mapping_ids", [])
+        ]
     return []
 
 
@@ -251,14 +308,21 @@ def _load_panel(care, ref):
     return panel, specimens
 
 
-def _observation(device, definition, specimens, inventory, effective, override):
+def _observation(
+    device, definition, specimens, inventory, effective, override, component=None
+):
     did = str(definition["id"])
-    source_system, code, _ = _coding(definition.get("code"))
-    unit_system, unit, _ = _coding(definition.get("permitted_unit"))
+    target = component or definition
+    part = component_code(component)
+    source_system, code, _ = _coding(target.get("code"))
+    unit_system, unit, _ = _coding(target.get("permitted_unit"))
     method = _coding(definition.get("method"))[1]
     row = {
         "id": did,
-        "title": definition["title"],
+        "key": row_key(did, part),
+        "component": part,
+        "title": definition["title"]
+        + (f" — {(target.get('code') or {}).get('display') or code}" if part else ""),
         "system": source_system,
         "code": code,
         "unit": unit,
@@ -267,15 +331,25 @@ def _observation(device, definition, specimens, inventory, effective, override):
         "status": "select",
         "choices": [],
     }
+    if override == MANUAL:
+        row.update(status="manual", source_code=MANUAL)
+        return row
     if (
         (definition.get("facility") or {}).get("id") != str(device.gateway.facility_id)
         or definition.get("status") != "active"
-        or definition.get("permitted_data_type") != "quantity"
+        or target.get("permitted_data_type") != "quantity"
         or unit_system != "http://unitsofmeasure.org"
     ):
         row.update(
             status="conflict",
             reason="An active facility quantity definition with a UCUM unit is required.",
+        )
+        return row
+    if part and {"push", "query"}.intersection(device.capabilities):
+        # shortcut: component definitions are results-only, add order dispatch when a query/push analyzer needs them.
+        row.update(
+            status="conflict",
+            reason="Observations with components need a results-only machine.",
         )
         return row
     types = {s["type"] for s in specimens}
@@ -289,6 +363,7 @@ def _observation(device, definition, specimens, inventory, effective, override):
         m.source_code
         for m in effective.values()
         if str(m.definition_id) == did
+        and m.component_code == part
         and m.method == method
         and m.source_code in choices
     }
@@ -308,7 +383,7 @@ def _observation(device, definition, specimens, inventory, effective, override):
         and any(
             m.source_code == chosen
             and m.method == method
-            and str(m.definition_id) != did
+            and row_key(m.definition_id, m.component_code) != row["key"]
             for m in effective.values()
         )
     ):
@@ -319,13 +394,27 @@ def _observation(device, definition, specimens, inventory, effective, override):
     if chosen and chosen in choices:
         row.update(source_code=chosen, status=status)
     elif not choices or override:
-        row.update(
-            status="conflict",
-            reason="Check this machine's supported specimen, unit and assay.",
-        )
+        row.update(status="conflict", reason=_mismatch(unit, types, inventory))
     else:
         row["reason"] = "Choose the machine assay for this CARE observation."
     return row
+
+
+def _mismatch(unit, types, inventory):
+    """Say which side differs, so the operator can tell a unit problem from a specimen one."""
+    wanted = f"CARE expects {unit or 'no unit'}"
+    on_specimen = [a for a in inventory if not types or types == {a["specimen"]}]
+    if not on_specimen:
+        return (
+            wanted
+            + ", but the machine reports nothing on that specimen. Choose the machine specimen above."
+        )
+    units = sorted({a["unit"] for a in on_specimen})
+    return (
+        wanted
+        + f"; the machine sends {', '.join(units[:6])}."
+        + " Change the unit in CARE, or choose Not from this machine."
+    )
 
 
 def _plan(device, data, user):
@@ -333,8 +422,19 @@ def _plan(device, data, user):
     from .views import current_approvals
 
     care = None
+    aliases = care_specimens(device)
+    aliases.update({x["specimen"]: x["care_code"] for x in data.get("specimens", [])})
+    raw_specimens = sorted(
+        {a["specimen"] for a in get_profile(device.profile)["assays"]}
+    )
+    if set(aliases) - set(raw_specimens):
+        raise ValidationError("Choose a specimen this machine's profile reports.")
     inventory = [
-        {k: a[k] for k in ("code", "unit", "specimen")}
+        {
+            "code": a["code"],
+            "unit": a["unit"],
+            "specimen": aliases.get(a["specimen"], a["specimen"]),
+        }
         for a in get_profile(device.profile)["assays"]
     ]
     effective = {
@@ -342,7 +442,8 @@ def _plan(device, data, user):
         for m in current_approvals(device)
     }
     overrides = {
-        str(x["definition_id"]): x["source_code"] for x in data.get("overrides", [])
+        row_key(x["definition_id"], x["component_code"]): x["source_code"]
+        for x in data.get("overrides", [])
     }
     panels, fingerprints, observed_ids = [], {}, set()
     targets: dict[str, str] = {}
@@ -361,6 +462,12 @@ def _plan(device, data, user):
         if care is None:
             care = scoped(device.gateway.facility_id)
         panel, specimens = _load_panel(care, ref)
+        for spec in specimens:
+            spec["machine"] = [
+                r for r in raw_specimens if aliases.get(r, r) == spec["type"]
+            ]
+            # Only a CARE code the profile does not already use needs the operator's mapping.
+            spec["choosable"] = spec["type"] not in raw_specimens
         pid = panel["id"]
         fingerprints[pid] = panel_fingerprint(panel)
         observations = []
@@ -376,26 +483,38 @@ def _plan(device, data, user):
                     "A required CARE observation changed or is unavailable. Refresh the activity."
                 )
             did = str(definition["id"])
-            row = _observation(
-                device, definition, specimens, inventory, effective, overrides.get(did)
-            )
-            observed_ids.add(did)
-            observations.append(row)
-            if row["status"] in {"select", "conflict"}:
-                blockers.append(row["title"] + " — " + row["reason"])
-            else:
-                key = row["source_code"]
-                if key in targets and targets[key] != did:
-                    blockers.append(
-                        f"{key} is assigned to more than one observation in the selected activities."
-                    )
-                targets[key] = did
-        if len({r["id"] for r in observations}) != len(observations):
+            for component in definition.get("component") or [None]:
+                key = row_key(did, component_code(component))
+                row = _observation(
+                    device,
+                    definition,
+                    specimens,
+                    inventory,
+                    effective,
+                    overrides.get(key),
+                    component,
+                )
+                observed_ids.add(key)
+                observations.append(row)
+                if row["status"] in {"select", "conflict"}:
+                    blockers.append(row["title"] + " — " + row["reason"])
+                elif row["status"] == "manual":
+                    pass
+                else:
+                    code = row["source_code"]
+                    if code in targets and targets[code] != key:
+                        blockers.append(
+                            f"{code} is assigned to more than one observation in the selected activities."
+                        )
+                    targets[code] = key
+        if len({r["key"] for r in observations}) != len(observations):
             blockers.append(
                 panel["title"] + " contains a repeated observation requirement."
             )
         if not observations:
             blockers.append(panel["title"] + " has no observation requirements.")
+        elif all(r["status"] == "manual" for r in observations):
+            blockers.append(panel["title"] + " has nothing from this machine.")
         panels.append(
             {**_summary(panel), "specimens": specimens, "observations": observations}
         )
@@ -418,12 +537,14 @@ def _plan(device, data, user):
         blockers,
         sorted(str(m.pk) for m in effective.values()),
         inventory,
+        sorted(aliases.items()),
     ]
     preview = {
         "activities": panels,
         "blockers": blockers,
         "expected_revision": revision,
         "assays": inventory,
+        "specimen_options": raw_specimens,
         "preview_token": salted_hmac(
             "activity-approval-v1", _json(evidence), algorithm="sha256"
         ).hexdigest(),
@@ -448,6 +569,7 @@ def _mapping_ids(device, user, row, assay, effective):
         if (
             not prior
             or str(prior.definition_id) != row["id"]
+            or prior.component_code != row["component"]
             or prior.unit != assay["unit"]
         ):
             record = Mapping.objects.create(
@@ -458,6 +580,7 @@ def _mapping_ids(device, user, row, assay, effective):
                 specimen_type=assay["specimen"],
                 method=row["method"],
                 unit=assay["unit"],
+                component_code=row["component"],
                 coding_system="urn:ohc:lab-connect:" + device.profile,
                 version=prior.version + 1 if prior else 1,
                 approved_by=user,
@@ -478,13 +601,14 @@ def _mapping_ids(device, user, row, assay, effective):
 
 def covered_by_test(commissioning, groups):
     tested = {
-        (a["code"], a["unit"], commissioning.get("specimen_type"))
+        (a["code"], a["unit"], a.get("specimen", commissioning.get("specimen_type")))
         for a in commissioning.get("analytes", [])
     }
     required = {
         (v["source_code"], v["unit"], v["specimen"])
         for group in groups
         for v in group.values()
+        if not v.get("manual")
     }
     return bool(required) and required <= tested
 
@@ -513,13 +637,17 @@ def approve(device, data, user):
         pid = panel["id"]
         assays = {}
         for row in panel["observations"]:
+            if row["status"] == "manual":
+                assays[row["key"]] = {"manual": True}
+                continue
             assay = inventory[row["source_code"]]
-            assays[row["id"]] = {
+            assays[row["key"]] = {
                 "source_code": assay["code"],
                 "unit": assay["unit"],
                 "method": row["method"],
                 "specimen": assay["specimen"],
                 "mapping_ids": _mapping_ids(device, user, row, assay, effective),
+                **({"component": row["component"]} if row["component"] else {}),
             }
         old = previous.pop(pid, None)
         if old and old.fingerprint == fingerprints[pid] and old.assays == assays:
@@ -543,6 +671,14 @@ def approve(device, data, user):
             "activity_revision": device.activity_revision,
             "activities": bound_summary(device),
         }
+    for choice in data.get("specimens", []):
+        SpecimenAlias.objects.update_or_create(
+            tenant=device.gateway.tenant,
+            facility_id=device.gateway.facility_id,
+            profile=device.profile,
+            specimen=choice["specimen"],
+            defaults={"care_code": choice["care_code"], "changed_by": user},
+        )
     ActivityBinding.objects.filter(pk__in=[b.pk for b in previous.values()]).update(
         retired_at=timezone.now()
     )

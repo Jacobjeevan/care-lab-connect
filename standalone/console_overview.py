@@ -4,7 +4,16 @@ from collections import Counter
 
 from django.utils import timezone
 
+from labconnect.protocol import ProtocolError, get_profile
+
 from .templatetags.console_display import elapsed, timestamp
+
+
+def _model(profile):
+    try:
+        return get_profile(profile)["model"]
+    except ProtocolError:
+        return profile
 
 
 def page_context(request, tab, dashboard, api):
@@ -34,12 +43,13 @@ def page_context(request, tab, dashboard, api):
         connection_label = {
             True: "Last reported connected",
             False: "Last reported disconnected",
-            None: "No telemetry",
+            None: "Analyzer status not reported",
         }[connected]
         rows.append(
             {
                 **device,
                 "connection_label": connection_label,
+                "model": _model(device.get("profile", "")),
                 "gateway_seen": gateways.get(str(device["gateway_id"]), {}).get(
                     "last_seen"
                 ),

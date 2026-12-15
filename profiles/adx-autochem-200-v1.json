@@ -1,0 +1,435 @@
+{
+  "id": "adx-autochem-200-v1",
+  "revision": 1,
+  "model": "Athenese-Dx ALTA ADX-AUTOCHEM-200",
+  "firmware": "unknown",
+  "source": "Auto Chemistry Analyzer HL7 Interface User's Manual (E-LAB ES-480/380/200, HL7 v2.3.1, 2020-01-02) and the ADX-AUTOCHEM-200 user manual LIS screen (p. 65); test codes from the site's Test Code On LIS table, 2026-12-08",
+  "source_timezone": "+05:30",
+  "driver": "adx-hl7-2.3.1",
+  "transport": "tcp-mllp",
+  "device_roles": [
+    "tcp-client"
+  ],
+  "capabilities": {
+    "results": {
+      "supported": true,
+      "evidence": "draft"
+    },
+    "query": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "push": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "cancel": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "update": {
+      "supported": false,
+      "evidence": "draft"
+    },
+    "corrections": {
+      "supported": false,
+      "evidence": "draft"
+    }
+  },
+  "identity": {
+    "sample": "OBR-2",
+    "run": "OBR-2 and OBR-7",
+    "message": "MSH-10 and MSH-7",
+    "delivery": "MSH-10"
+  },
+  "timing_ms": {
+    "frame": 5000,
+    "query": 4000,
+    "acceptance": 4000
+  },
+  "wire": {
+    "envelope": "MLLP",
+    "messages": [
+      "ORU^R01",
+      "ACK^R01",
+      "QRY^Q02",
+      "QCK^Q02"
+    ],
+    "ack": "ACK^R01 with long MSA (AA, 'Message Accepted', MSA-6 0) after durable custody; QRY^Q02 answered QCK^Q02 QAK NF by the gateway until the DSR^Q03 worklist is built",
+    "checksum": "none",
+    "retries": 0,
+    "max_frame_data": 1048576,
+    "max_message_bytes": 1048576
+  },
+  "driver_config": {
+    "sample_field": "OBR-2",
+    "specimen_field": "OBR-15",
+    "specimens": {
+      "Serum": "SER",
+      "Whole Blood": "LP15247-7"
+    },
+    "kind_field": "MSH-16",
+    "not_results": "^$",
+    "worklist": "none"
+  },
+  "assays": [
+    {
+      "code": "ALB",
+      "unit": "g/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "1"
+      ]
+    },
+    {
+      "code": "ALP",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "2"
+      ]
+    },
+    {
+      "code": "ALT",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "3"
+      ]
+    },
+    {
+      "code": "AMY",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "4"
+      ]
+    },
+    {
+      "code": "AST",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "5"
+      ]
+    },
+    {
+      "code": "BIL_D",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "6"
+      ]
+    },
+    {
+      "code": "BIL_T",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "7"
+      ]
+    },
+    {
+      "code": "CA",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "8"
+      ]
+    },
+    {
+      "code": "CHOL",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "9"
+      ]
+    },
+    {
+      "code": "CREA",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "10"
+      ]
+    },
+    {
+      "code": "CRP",
+      "unit": "mg/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "11"
+      ]
+    },
+    {
+      "code": "GLU",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "12"
+      ]
+    },
+    {
+      "code": "HBA1C",
+      "unit": "%",
+      "specimen": "LP15247-7",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "13"
+      ]
+    },
+    {
+      "code": "HDL",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "14"
+      ]
+    },
+    {
+      "code": "LDL",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "15"
+      ]
+    },
+    {
+      "code": "LIP",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "16"
+      ]
+    },
+    {
+      "code": "NA",
+      "unit": "mmol/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "17"
+      ]
+    },
+    {
+      "code": "PHOS",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "18"
+      ]
+    },
+    {
+      "code": "K",
+      "unit": "mmol/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "19"
+      ]
+    },
+    {
+      "code": "RF",
+      "unit": "IU/mL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "20"
+      ]
+    },
+    {
+      "code": "TRIG",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "21"
+      ]
+    },
+    {
+      "code": "TP",
+      "unit": "g/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "22"
+      ]
+    },
+    {
+      "code": "UA",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "23"
+      ]
+    },
+    {
+      "code": "UREA",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "24"
+      ]
+    },
+    {
+      "code": "ASO",
+      "unit": "IU/mL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "25"
+      ]
+    },
+    {
+      "code": "CREA_2R",
+      "unit": "mg/dL",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "26"
+      ]
+    },
+    {
+      "code": "GGT",
+      "unit": "U/L",
+      "specimen": "SER",
+      "flags": [
+        "N",
+        "H",
+        "L"
+      ],
+      "source_codes": [
+        "27"
+      ]
+    }
+  ],
+  "orders": {
+    "dispatch": "none yet: QRY^Q02 is answered not-found",
+    "duplicate": "repeated queries retain work identity",
+    "amendment": "reconcile after send",
+    "cancellation": "suppress before send; reconcile after send",
+    "correction": "edited-result retransmission is unqualified and creates review"
+  }
+}

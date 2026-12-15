@@ -15,11 +15,21 @@ from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 
 from standalone.activity_config import (
+    MANUAL,
     activity_evidence,
     activity_mapping_ids,
     activity_slugs,
+    covered_by_test,
+    manual_definitions,
 )
-from standalone.models import ActivityBinding, Audit, Device, Gateway, Mapping
+from standalone.models import (
+    ActivityBinding,
+    Audit,
+    Device,
+    Gateway,
+    Mapping,
+    SpecimenAlias,
+)
 from standalone.operators import role_names
 
 FACILITY = "aa21ad63-504c-4500-84a1-d7d368d46ee0"
@@ -61,8 +71,8 @@ class SetupActivities(TestCase):
         self.panels = {"cbc": self.panel}
         self.remote = Mock()
         self.remote.panel_by_slug.side_effect = self.panels.get
-        self.remote.specimen_definition.side_effect = (
-            lambda slug: self.specimen if slug == "edta" else None
+        self.remote.specimen_definition.side_effect = lambda slug: (
+            self.specimen if slug == "edta" else None
         )
         self.remote.activities.return_value = [self.panel]
         self.remote.observation_definition.side_effect = lambda slug: next(
@@ -90,6 +100,42 @@ class SetupActivities(TestCase):
             "permitted_data_type": "quantity",
             "permitted_unit": {"system": "http://unitsofmeasure.org", "code": unit},
         }
+
+    # (component code, display, ADX assay, unit); only LYM_PER and LYM have reference codings.
+    PARTS = [
+        ("736-9", "Lymphocytes %", "LYM_PER", "%"),
+        ("urn-mid-per", "Mid cells %", "MID_PER", "%"),
+        ("urn-gran-per", "Granulocytes %", "GRAN_PER", "%"),
+        ("731-0", "Lymphocytes #", "LYM", "10*9/L"),
+        ("urn-mid", "Mid cells #", "MID", "10*9/L"),
+        ("urn-gran", "Granulocytes #", "GRAN", "10*9/L"),
+    ]
+
+    def differential(self):
+        """A CARE definition that bundles the ADX differential as components."""
+        d = self.observation("Differential count", "urn-diff", "%")
+        d.pop("permitted_unit")
+        d["permitted_data_type"] = "string"
+        d["component"] = [
+            {
+                "code": {"system": "http://loinc.org", "code": code, "display": name},
+                "permitted_data_type": "quantity",
+                "permitted_unit": {"system": "http://unitsofmeasure.org", "code": unit},
+                "qualified_ranges": [],
+            }
+            for code, name, _, unit in self.PARTS
+        ]
+        return d
+
+    def results_only_adx(self):
+        self.device.profile = "adx-heme-340-v1"
+        self.device.mode = "results"
+        self.device.capabilities = ["results"]
+        self.device.save()
+        # The ADX profile reports staging CARE's Whole Blood code and counts in 10*9/L.
+        for specimen in [self.specimen, *self.panel["specimen_requirements"]]:
+            specimen["type_collected"]["code"] = "LP15247-7"
+        self.wbc["permitted_unit"]["code"] = "10*9/L"
 
     def activity(self, slug, requirements):
         return {
@@ -246,6 +292,73 @@ class ActivityApprovals(SetupActivities, APITestCase):
         self.assertEqual(self.confirm(chosen).status_code, 400)
         self.assertFalse(Mapping.objects.exists())
 
+    def test_component_definition_maps_one_assay_per_component(self):
+        self.results_only_adx()
+        diff = self.differential()
+        self.panel["observation_result_requirements"].append(diff)
+        rows = self.preview(self.selection(self.panel)).json()["activities"][0][
+            "observations"
+        ]
+        parts = [r for r in rows if r["id"] == diff["id"]]
+        self.assertEqual(
+            [r["key"] for r in parts],
+            [f"{diff['id']}|{code}" for code, *_ in self.PARTS],
+        )
+        # Reference codings auto-match two components; the rest need a choice.
+        self.assertEqual(
+            {r["component"]: r["source_code"] for r in parts if r["source_code"]},
+            {"736-9": "LYM_PER", "731-0": "LYM"},
+        )
+        self.assertEqual(
+            {r["component"]: r["status"] for r in parts if not r["source_code"]},
+            {
+                "urn-mid-per": "select",
+                "urn-gran-per": "select",
+                "urn-mid": "select",
+                "urn-gran": "select",
+            },
+        )
+        self.assertIn("MID_PER", parts[1]["choices"])
+        self.assertNotIn("MID", parts[1]["choices"])
+        chosen = self.selection(
+            self.panel,
+            overrides=[
+                {
+                    "definition_id": diff["id"],
+                    "component_code": code,
+                    "source_code": assay,
+                }
+                for code, _, assay, _ in self.PARTS
+            ],
+        )
+        self.assertEqual(self.preview(chosen).json()["blockers"], [])
+        self.assertEqual(self.confirm(chosen).status_code, 200)
+        self.assertEqual(
+            dict(
+                Mapping.objects.filter(definition_id=diff["id"]).values_list(
+                    "source_code", "component_code"
+                )
+            ),
+            {assay: code for code, _, assay, _ in self.PARTS},
+        )
+        self.assertFalse(Mapping.objects.filter(direction="order").exists())
+        self.device.refresh_from_db()
+        self.assertEqual(
+            len(activity_mapping_ids(self.device, self.panel, diff["id"])), 6
+        )
+        self.assertEqual(
+            len(activity_mapping_ids(self.device, self.panel, self.wbc["id"])), 1
+        )
+        # Changing a component unit in CARE invalidates the saved approval.
+        diff["component"][0]["permitted_unit"]["code"] = "10*3/uL"
+        self.assertIsNone(activity_evidence(self.device, self.panel))
+
+    def test_component_definition_needs_results_only_machine(self):
+        self.panel["observation_result_requirements"].append(self.differential())
+        preview = self.preview(self.selection(self.panel)).json()
+        self.assertEqual(len(preview["blockers"]), 6)
+        self.assertIn("results-only machine", preview["blockers"][0])
+
     def test_new_devices_require_selection_and_legacy_devices_keep_prior_policy(self):
         self.assertIsNone(activity_evidence(self.device, self.panel))
         path = self.base + f"devices/{self.device.pk}/activate/"
@@ -354,3 +467,69 @@ class ConcurrentApprovalTests(SetupActivities, APITransactionTestCase):
         self.assertEqual(
             ActivityBinding.objects.filter(retired_at__isnull=True).count(), 1
         )
+
+
+@override_settings(
+    LABCONNECT_TENANT="configuration",
+    LABCONNECT_FACILITY_ID=FACILITY,
+    LABCONNECT_DEMO=True,
+)
+class SiteChoices(SetupActivities, APITestCase):
+    def test_not_from_this_machine_unblocks_a_calculated_row(self):
+        ratio = self.observation("AG ratio", "1759-0", "{ratio}")
+        self.panel["observation_result_requirements"].append(ratio)
+        row = self.preview(self.selection(self.panel)).json()["activities"][0][
+            "observations"
+        ][1]
+        self.assertEqual(row["status"], "conflict")
+        self.assertIn("CARE expects {ratio}; the machine sends", row["reason"])
+        self.assertIn("10*3/uL", row["reason"])
+        sel = self.selection(
+            self.panel,
+            overrides=[{"definition_id": ratio["id"], "source_code": MANUAL}],
+        )
+        preview = self.preview(sel).json()
+        self.assertEqual(preview["blockers"], [])
+        self.assertEqual(self.confirm(sel, preview).status_code, 200)
+        binding = ActivityBinding.objects.get()
+        self.assertEqual(binding.assays[ratio["id"]], {"manual": True})
+        self.assertEqual(Mapping.objects.filter(definition_id=ratio["id"]).count(), 0)
+        self.device.refresh_from_db()
+        self.assertEqual(manual_definitions(self.device, self.panel), {ratio["id"]})
+        tested = {
+            "specimen_type": "EDTA",
+            "analytes": [{"code": "WBC", "unit": "10*3/uL"}],
+        }
+        self.assertTrue(covered_by_test(tested, [binding.assays]))
+
+    def test_all_manual_panel_is_blocked(self):
+        sel = self.selection(
+            self.panel,
+            overrides=[{"definition_id": self.wbc["id"], "source_code": MANUAL}],
+        )
+        self.assertEqual(
+            self.preview(sel).json()["blockers"], ["CBC has nothing from this machine."]
+        )
+
+    def test_facility_specimen_map(self):
+        for spec in [self.specimen, *self.panel["specimen_requirements"]]:
+            spec["type_collected"]["code"] = "119297000"
+        sel = self.selection(self.panel)
+        preview = self.preview(sel).json()
+        spec = preview["activities"][0]["specimens"][0]
+        self.assertEqual((spec["choosable"], spec["machine"]), (True, []))
+        self.assertIn("reports nothing on that specimen", preview["blockers"][0])
+        self.assertEqual(preview["specimen_options"], ["EDTA"])
+        sel["specimens"] = [{"care_code": "119297000", "specimen": "EDTA"}]
+        preview = self.preview(sel).json()
+        self.assertEqual(preview["blockers"], [])
+        self.assertEqual(self.confirm(sel, preview).status_code, 200)
+        self.assertEqual(SpecimenAlias.objects.get().care_code, "119297000")
+        self.assertEqual(
+            set(Mapping.objects.values_list("specimen_type", flat=True)), {"119297000"}
+        )
+        # Once saved, the next review needs no choice.
+        again = self.preview(self.selection(self.panel)).json()
+        self.assertEqual(again["activities"][0]["specimens"][0]["machine"], ["EDTA"])
+        bad = {**sel, "specimens": [{"care_code": "x", "specimen": "SERUM"}]}
+        self.assertEqual(self.preview(bad).status_code, 400)

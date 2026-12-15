@@ -15,7 +15,15 @@ import (
 // ID in register below.
 type adxHL7 struct{}
 
-func init() { register(adxHL7{}, "adx-heme-340-v1") }
+func init() { register(adxHL7{}, "adx-heme-340-v1", "adx-autochem-200-v1") }
+
+// Chemistry models (E-LAB manual 5.2) expect the long MSA with an error code; 0 is no error.
+func adxAck(d device, code, id string) string {
+	if d.Profile == "adx-autochem-200-v1" {
+		return "MSA|" + code + "|" + id + "|Message Accepted|||0"
+	}
+	return "MSA|" + code + "|" + id
+}
 
 // The analyzer dials in for results and worklist queries; it has no push direction.
 func (adxHL7) check(d device) error {
@@ -72,7 +80,7 @@ func (adxHL7) exchange(ctx context.Context, a *agent, d device, c net.Conn, wire
 			code = "AE"
 			a.issue(d.ID, "local_custody_failed")
 		}
-		if w := writeAll(c, adxMessage("ACK^R01", h[9], h[10], "MSA|"+code+"|"+h[9])); w != nil {
+		if w := writeAll(c, adxMessage("ACK^R01", h[9], h[10], adxAck(d, code, h[9]))); w != nil {
 			return w
 		}
 		return e
@@ -81,6 +89,12 @@ func (adxHL7) exchange(ctx context.Context, a *agent, d device, c net.Conn, wire
 			return errEnvelope
 		}
 		return a.query(ctx, d, c, wire, h[9])
+	case "QRY^Q02":
+		// shortcut: no DSR^Q03 worklist yet; "not found" lets a bidirectional analyzer run its own tests.
+		if d.Profile != "adx-autochem-200-v1" {
+			return errEnvelope
+		}
+		return writeAll(c, adxMessage("QCK^Q02", h[9], h[10], adxAck(d, "AA", h[9]), "ERR|0", "QAK|SR|NF"))
 	}
 	return errEnvelope
 }

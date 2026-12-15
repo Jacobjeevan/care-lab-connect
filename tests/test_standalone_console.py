@@ -8,7 +8,7 @@ from django.contrib.auth.models import Group
 from django.test import Client, RequestFactory, TestCase, override_settings
 
 from standalone.console import ConsoleError, FacilityAPI
-from standalone.models import Audit, Gateway
+from standalone.models import Audit, Device, Gateway
 from standalone.operators import role_names
 
 FACILITY = UUID("88fdab81-fe40-4b6a-b75d-f22d4302a838")
@@ -21,7 +21,7 @@ FACILITY = UUID("88fdab81-fe40-4b6a-b75d-f22d4302a838")
 )
 class ConsoleFormTests(TestCase):
     base = f"/facilities/{FACILITY}"
-    setup_url = base + "?tab=facility-setup"
+    setup_url = base + "?tab=settings"
 
     def setUp(self):
         self.client = Client(enforce_csrf_checks=True)
@@ -145,10 +145,49 @@ class ConsoleFormTests(TestCase):
         self.assertEqual(revoked.status_code, 303)
         self.assertTrue(Gateway.objects.get().revoked)
         self.assertContains(
-            self.client.get(revoked["Location"]), "Gateway access revoked."
+            self.client.get(revoked["Location"]), "Lab PC disconnected."
         )
         self.assertNotContains(
-            self.client.get(revoked["Location"]), "Gateway access revoked."
+            self.client.get(revoked["Location"]), "Lab PC disconnected."
+        )
+
+    def test_setup_steps_follow_the_analyzer(self):
+        self.login()
+        flow = self.base + "?tab=facility-setup"
+        self.assertContains(self.client.get(flow), "No analyzers yet")
+        self.assertEqual(self.client.get(flow + "&add=1&step=5").context["step"], 1)
+        gateway = Gateway.objects.create(
+            tenant="console-test", facility_id=FACILITY, name="Lab PC"
+        )
+        self.assertEqual(self.client.get(flow + "&add=1").context["step"], 2)
+        device = Device.objects.create(
+            gateway=gateway,
+            activity_revision=0,
+            name="Heme",
+            profile="adx-heme-340-v1",
+            mode="results",
+            capabilities=["results"],
+            connection={"transport": "mllp", "listen": "127.0.0.1:2575"},
+        )
+        machine = flow + f"&machine={device.pk}"
+        self.assertContains(self.client.get(flow), "Continue: check test names")
+        self.assertEqual(self.client.get(machine).context["step"], 3)
+        device.activity_revision = None
+        device.save(update_fields=["activity_revision"])
+        waiting = self.client.get(machine)
+        self.assertEqual(waiting.context["step"], 4)
+        self.assertContains(waiting, 'http-equiv="refresh"')
+        device.commissioning = {
+            "connection_ok": True,
+            "specimen_type": "",
+            "analytes": [],
+        }
+        device.save(update_fields=["commissioning"])
+        self.assertEqual(self.client.get(machine).context["step"], 5)
+        old = self.client.get(self.base + f"?tab=machine-setup&machine={device.pk}")
+        self.assertEqual(
+            old["Location"],
+            self.base + f"?tab=facility-setup&machine={device.pk}&step=3",
         )
 
     def test_internal_dispatch_still_requires_origin_session_csrf_and_scope(self):

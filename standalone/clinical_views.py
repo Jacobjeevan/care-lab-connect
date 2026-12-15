@@ -142,7 +142,7 @@ def associate(request, facility_id, kind):
     if kind == "aliases":
         code = values.get("alias")
         if not code or care.label(code)[0] != "absent":
-            raise ValidationError("Choose a unique short alias.")
+            raise ValidationError("Choose a short barcode that is not already in use.")
         row, _ = TubeAlias.objects.get_or_create(
             facility_id=f,
             code=code,
@@ -156,14 +156,14 @@ def associate(request, facility_id, kind):
             str(row.specimen_id) != tube["id"]
             or row.accession != tube["accession_identifier"]
         ):
-            raise Conflict("This alias belongs to another specimen.")
+            raise Conflict("This short barcode already belongs to another sample.")
     else:
         if "service_request_id" not in values:
-            raise ValidationError("Select the service request.")
+            raise ValidationError("Choose the order.")
         order = care.order(values["service_request_id"])
         if not order or identity(order) != identity(owner):
             raise ValidationError(
-                "The order and tube must belong to the same encounter."
+                "The order and tube must belong to the same patient visit."
             )
         if kind == "tube-links":
             TubeLink.objects.get_or_create(
@@ -184,16 +184,14 @@ def associate(request, facility_id, kind):
                     service_request_id=order["id"],
                 ).exists()
             ):
-                raise ValidationError("Associate the order with this specimen first.")
+                raise ValidationError("Link the order to this tube first.")
             definition = str(values.get("definition_id"))
             panel = care.panel(order)
             if definition not in {
                 d["id"]
                 for d in (panel or {}).get("observation_result_requirements", [])
             }:
-                raise ValidationError(
-                    "Choose an observation definition from the ordered panel."
-                )
+                raise ValidationError("Choose a test from this order.")
             device = get_object_or_404(
                 Device,
                 gateway__tenant=tenant(),

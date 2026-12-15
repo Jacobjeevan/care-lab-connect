@@ -1,0 +1,34 @@
+{% if machine.status != "draft" %}
+  <p class="alert success" role="status">{{ machine.name }} is live. Its results go to CARE automatically.</p>
+{% elif not machine.commissioning.connection_ok %}
+  <p>Check a test sample before going live.</p><div><a class="btn btn-secondary" href="{{ console_path }}?tab=facility-setup&amp;machine={{ machine.id }}&amp;step=4">Send a test sample</a></div>
+{% elif not permissions.approve %}<p class="muted">Going live requires an operator with approval permission.</p>
+{% else %}
+  <p>Going live means this analyzer’s results go to CARE automatically, without anyone checking each one here.</p>
+  {% if machine.capabilities and not unverified %}
+    <form method="post" class="stack" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
+      <fieldset class="stack"><legend>Sign-off</legend>
+        <dl class="facts">
+          <dt>Analyzer</dt><dd>{{ machine_profile.model }} · firmware {{ machine_profile.firmware }}</dd>
+          <dt>Workflow</dt><dd>{{ host_mode }}</dd>
+          <dt>Signed off by</dt><dd>{{ username }} · {{ today }}</dd>
+          {% for d in direction_fields %}<dt>{{ d.label }}</dt><dd>{% if d.max_ms %}Slowest reply: {{ d.max_ms }} ms (measured on the lab PC){% endif %}{% if d.max_ms and d.trace %} · {% endif %}{% if d.trace %}record taken from the test samples{% endif %}</dd>{% endfor %}
+        </dl>
+        {% for d in direction_fields %}{% if not d.max_ms or not d.trace %}<div class="row">
+          {% if not d.max_ms %}<label class="field">{{ d.label }}: slowest reply time (milliseconds)<input type="number" name="max_ms_{{ d.name }}" min="1" required></label>{% endif %}
+          {% if not d.trace %}<div class="field"><label for="trace-{{ d.name }}">{{ d.label }}: fingerprint of the signed test record</label><input id="trace-{{ d.name }}" name="trace_{{ d.name }}" pattern="[0-9a-f]{64}" required aria-describedby="trace-{{ d.name }}-hint"><small class="muted" id="trace-{{ d.name }}-hint">64 letters and digits, printed on the bench sign-off record.</small></div>{% endif %}
+        </div>{% endif %}{% endfor %}
+        <label class="field">Signed sign-off sheet (photo or PDF)<input type="file" name="signoff" accept="image/*,application/pdf" required></label>
+        <label><input type="checkbox" name="attest" value="yes" required> I checked the test results against the analyzer printout and signed off this analyzer.</label>
+      </fieldset>
+      <div><button class="btn" name="action" value="activate">Go live</button></div>
+    </form>
+  {% elif not dashboard.demo %}<p class="alert warning">The {{ machine_profile.model }} hasn’t been checked on a real analyzer yet, so this analyzer can’t go live.</p>{% endif %}
+  {% if dashboard.demo %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="simulated">
+    <span class="muted">Demo data: no sign-off sheet needed.</span><button class="btn{% if machine.capabilities and not unverified %} btn-secondary{% endif %}" name="action" value="activate">Go live (demo)</button>
+  </form>{% endif %}
+{% endif %}
+{% if permissions.manage and machine.status != "draft" %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="paused" value="{% if machine.source_paused %}no{% else %}yes{% endif %}">
+  <button class="btn btn-secondary" name="action" value="machine-hold">{% if machine.source_paused %}Resume analyzer{% else %}Pause analyzer{% endif %}</button>
+  {% if machine.profile_paused %}<span class="muted">A hold on this model in Settings also applies.</span>{% endif %}
+</form>{% endif %}

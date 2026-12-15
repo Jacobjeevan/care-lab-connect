@@ -5,27 +5,29 @@ from uuid import UUID
 
 from django.conf import settings
 
+from labconnect.protocol import ProtocolError, get_profile
+
 from .clinical_views import rows as clinical_rows
 from .console import ConsoleError
-from .models import Assignment
+from .models import Assignment, Mapping
 from .operators import tenant
 
 STATUS = {
     "available": "Available",
-    "claimed": "Claimed by gateway",
-    "sent": "Worklist presented",
-    "transmitting": "Delivery in progress",
-    "acknowledged": "Instrument accepted",
+    "claimed": "Picked up by lab PC",
+    "sent": "Offered to analyzer",
+    "transmitting": "Sending to analyzer",
+    "acknowledged": "Analyzer accepted",
     "unknown": "Outcome unknown",
-    "reconciliation": "Needs reconciliation",
-    "reconciled": "Reconciled",
+    "reconciliation": "Needs checking at the bench",
+    "reconciled": "Bench outcome confirmed",
     "completed": "Completed",
-    "rejected": "Instrument rejected",
+    "rejected": "Analyzer rejected",
     "canceled": "Canceled",
 }
 SOURCE_STATUS = {
     "P": "Preliminary (P)",
-    "F": "Final at instrument (F)",
+    "F": "Final from analyzer (F)",
     "C": "Correction (C)",
 }
 REPEATABLE = {"completed", "reconciled", "rejected"}
@@ -41,7 +43,7 @@ def identifier(value):
 
 def permission(dashboard, role):
     if not dashboard["permissions"].get(role):
-        raise ConsoleError(403, "Access to this facility operation is not authorized.")
+        raise ConsoleError(403, "You do not have permission to do this.")
 
 
 def care_origin():
@@ -66,6 +68,23 @@ def report_link(origin, facility, patient, report):
     if not origin or not patient or not report:
         return ""
     return f"{origin}/facility/{facility}/patient/{identifier(patient)}/diagnostic_reports/{identifier(report)}"
+
+
+def analyzer_model(profile):
+    try:
+        return get_profile(profile)["model"]
+    except ProtocolError:
+        return profile
+
+
+def mapping_versions(ids):
+    ids = [i for i in ids if i and i != "None"]
+    return {
+        str(pk): version
+        for pk, version in Mapping.objects.filter(pk__in=ids).values_list(
+            "pk", "version"
+        )
+    }
 
 
 def bench_names(dashboard):
@@ -110,7 +129,7 @@ def work_context(dashboard, api, *, search="", instrument=""):
         result.append(
             {
                 **item,
-                "instrument": device.get("name", "Instrument unavailable"),
+                "instrument": device.get("name", "Analyzer unavailable"),
                 "assay_codes": [
                     a.get("code", "") if isinstance(a, dict) else a for a in assays
                 ],
@@ -142,9 +161,7 @@ def review_context(dashboard, api):
         "cases": [
             {
                 **row,
-                "instrument": names.get(
-                    str(row["device_id"]), "Instrument unavailable"
-                ),
+                "instrument": names.get(str(row["device_id"]), "Analyzer unavailable"),
             }
             for row in api("standalone-clinical-cases")
         ],
@@ -163,15 +180,26 @@ def case_context(api, candidate):
         if source.get("value") not in (None, "")
         else "Missing"
     )
+    case["profile"] = analyzer_model(case["profile"])
+    if case["mapping_id"]:
+        case["mapping_version"] = mapping_versions([case["mapping_id"]]).get(
+            case["mapping_id"]
+        )
     # A held result may point at a manual or signed native observation whose
     # report does not appear among the dashboard's successfully posted results.
     references = (
         clinical_rows(settings.LABCONNECT_FACILITY_ID)
         .filter(pk=case["id"])
-        .values("patient_id", "report_id", "assignment__service_request_id")
+        .values(
+            "patient_id",
+            "report_id",
+            "assignment__service_request_id",
+            "assignment__accession",
+        )
         .first()
     )
     if references:
+        case["accession"] = references["assignment__accession"]
         origin = care_origin()
         facility = identifier(settings.LABCONNECT_FACILITY_ID)
         case["native_report"] = report_link(
@@ -196,9 +224,7 @@ def issue_context(dashboard, value):
         None,
     )
     if not issue:
-        raise ConsoleError(
-            404, "This exception is no longer open in the facility worklist."
-        )
+        raise ConsoleError(404, "This issue is no longer open.")
     if issue["code"] == "clinical_review":
         raise ConsoleError(
             409, "Open Clinical review to record a decision about this result."
@@ -226,7 +252,7 @@ def issue_context(dashboard, value):
         "issue": issue,
         "uncertain_issue": assignment_status in UNCERTAIN,
         "issue_instrument": bench_names(dashboard).get(
-            str(issue["device_id"]), "Instrument unavailable"
+            str(issue["device_id"]), "Analyzer unavailable"
         ),
     }
 
@@ -253,7 +279,7 @@ def find_tube(api, posted):
         if str(tube["specimen_id"]) != identifier(expected):
             raise ConsoleError(
                 409,
-                "The scan now resolves to a different specimen. Scan the tube again.",
+                "This barcode now points to a different sample. Scan the tube again.",
             )
     return tube
 
@@ -276,7 +302,7 @@ def tube_context(api, posted, dashboard):
     order = next((o for o in orders if str(o["id"]) == selected), None)
     if not order:
         raise ConsoleError(
-            409, "Select an order that belongs to the scanned specimen's encounter."
+            409, "Choose an order from the same patient visit as the scanned tube."
         )
     assays = []
     if slug := (order.get("activity_definition") or {}).get("slug"):
@@ -348,19 +374,22 @@ def action(request, tab, dashboard, api):
                     and (d.get("automation") or {}).get("state") != "revoked"
                     for d in dashboard["devices"]
                 ):
-                    raise ConsoleError(409, "Select an active destination instrument.")
+                    raise ConsoleError(409, "Choose an active analyzer.")
         api("standalone-clinical-association", method="POST", kind=name, data=data)
         return api.redirect(
             {
                 "aliases": "Short barcode approved.",
-                "tube-links": "Order associated with this specimen.",
-                "routes": "Assay route saved.",
+                "tube-links": "Order linked to this tube.",
+                "routes": "Analyzer choice saved.",
             }[name]
         )
     if name == "provenance":
         report = identifier(posted.get("report"))
         rows = api("standalone-clinical-provenance", query={"report": report})
+        versions = mapping_versions([r["mapping_id"] for r in rows])
         for row in rows:
+            row["profile"] = analyzer_model(row["profile"])
+            row["mapping_version"] = versions.get(row["mapping_id"])
             row["source_status"] = SOURCE_STATUS.get(
                 row["source"].get("status"), row["source"].get("status", "")
             )
@@ -384,14 +413,14 @@ def action(request, tab, dashboard, api):
                 "disposition": posted.get("disposition", "reviewed"),
             },
         )
-        return api.redirect("Exception decision recorded.")
+        return api.redirect("Issue resolution recorded.")
     if name in {"send", "prepare-rerun", "rerun"}:
         pk = identifier(posted.get("assignment_id"))
         context = work_context(dashboard, api)
         work = next((r for r in context["work_rows"] if str(r["id"]) == pk), None)
         if not work or not work["can_send" if name == "send" else "can_rerun"]:
             raise ConsoleError(
-                409, "Refresh the worklist and check this assignment's current status."
+                409, "Refresh the worklist and check this sample's current status."
             )
         if name == "prepare-rerun":
             return {**context, "repeat_work": work}
@@ -404,5 +433,5 @@ def action(request, tab, dashboard, api):
             )
             return api.redirect("A separate rerun was authorized.")
         api("lc-send", method="POST", pk=pk, data={})
-        return api.redirect("Order queued for the instrument.")
+        return api.redirect("Order queued for the analyzer.")
     raise ConsoleError(400, "Unknown worklist action.")

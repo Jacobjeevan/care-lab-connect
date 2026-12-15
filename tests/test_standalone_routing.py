@@ -276,7 +276,7 @@ class WorkerRoutingTests(TestCase):
         later.pk = None
         later.version += 1
         later.save()
-        with self.assertRaisesMessage(NeedsReview, "mapping changed"):
+        with self.assertRaisesMessage(NeedsReview, "test match changed"):
             _current_work(proposal, self.panel, tube, order)
         approval.retired_at = timezone.now()
         approval.save(update_fields=["retired_at"])

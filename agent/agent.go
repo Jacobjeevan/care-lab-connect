@@ -156,6 +156,16 @@ func (a *agent) connected(id string, on bool) {
 	h.Connected = a.active[id] > 0
 	a.health[id] = h
 }
+
+// update edits one device's reported health under the agent lock.
+func (a *agent) update(id string, f func(h *heartbeat)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	h := a.health[id]
+	h.ID = id
+	f(&h)
+	a.health[id] = h
+}
 func (a *agent) seen(id string) {
 	now := time.Now().UTC()
 	a.mu.Lock()
@@ -243,11 +253,10 @@ type running struct {
 func (a *agent) start(ctx context.Context, d device) running {
 	ctx, cancel := context.WithCancel(ctx)
 	r := running{d, cancel, make(chan struct{})}
-	a.mu.Lock()
-	h := a.health[d.ID]
-	h.ID = d.ID
-	a.health[d.ID] = h
-	a.mu.Unlock()
+	// A new binding starts with a clean report; the old peer, port or timing no longer apply.
+	a.update(d.ID, func(h *heartbeat) {
+		h.LastError, h.RefusedPeer, h.MaxResponseMS, h.Listening = "", "", 0, false
+	})
 	go func() {
 		defer close(r.done)
 		var group sync.WaitGroup
@@ -265,13 +274,16 @@ func (a *agent) start(ctx context.Context, d device) running {
 		}
 		if d.can("results") || d.can("query") {
 			for ctx.Err() == nil {
+				var e error
 				if g, ok := d.driver(); ok {
-					_ = g.serve(ctx, a, d)
+					e = g.serve(ctx, a, d)
 				}
 				if ctx.Err() != nil {
 					break
 				}
-				a.issue(d.ID, "check_instrument_connection")
+				if !errors.Is(e, errListen) {
+					a.issue(d.ID, "check_instrument_connection")
+				}
 				sleep(ctx, time.Second)
 			}
 		}

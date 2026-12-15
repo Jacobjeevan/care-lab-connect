@@ -1,0 +1,30 @@
+{% load console_display %}
+<p>Run one sample on the analyzer, the same way you would for a patient. When the analyzer sends the result it appears below, and you confirm it is the sample you ran. Nothing is sent to CARE yet.</p>
+{% include "standalone/console/setup_connection.html" %}
+{% if permissions.review %}
+<section class="card" aria-labelledby="run-heading">
+  <div class="card-head"><h3 id="run-heading">Check the test sample</h3></div>
+  <div class="card-body">
+  {% if test_receipts %}
+    <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
+      <div class="row">
+        <label class="field">Result received<select name="receipt_id" required>{% if test_receipts|length != 1 %}<option value="">Choose a result</option>{% endif %}{% for r in test_receipts %}<option value="{{ r.id }}">{{ r.received_at|display_time }} · sample {{ r.accession }}</option>{% endfor %}</select></label>
+        <div class="field"><label for="f-barcode">Sample barcode</label><input id="f-barcode" name="barcode" autocomplete="off" maxlength="180" required aria-describedby="f-barcode-hint"><small class="muted" id="f-barcode-hint">Scan or type the barcode on the tube you ran.</small></div>
+      </div>
+      <label><input type="checkbox" name="connection_ok" value="yes" required> I ran this sample on {{ machine.name }}, and it is connected to this lab PC.</label>
+      <div><button class="btn" name="action" value="inspect-receipt">Check this sample</button></div>
+    </form>
+  {% else %}<p class="muted" role="status">Waiting for the analyzer to send a result. This page checks again every 30 seconds.</p>{% endif %}
+  </div>
+</section>
+{% else %}<p class="muted">Checking a test sample requires review permission.</p>{% endif %}
+{% if machine.commissioning.analytes %}
+<section class="card" aria-labelledby="results-heading">
+  <div class="card-head"><h3 id="results-heading">Results from the test sample</h3><span class="muted">{% with n=machine.commissioning.receipt_ids|length|default:1 %}From {{ n }} sample{{ n|pluralize }}{% endwith %}</span></div>
+  <div class="card-body stack"><p class="muted">Compare these with the analyzer’s printout. Checking another sample adds the tests it covers; a repeat replaces earlier values.</p>
+  <div class="table-wrap"><table><thead><tr><th scope="col">Analyzer test</th><th scope="col">Specimen</th><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Matched to CARE</th></tr></thead>
+  <tbody>{% for o in machine.commissioning.analytes %}<tr><th scope="row">{{ o.code }}</th><td>{{ o.source_specimen }}</td><td>{{ o.value }}</td><td>{{ o.unit }}</td><td>{% if o.mapped %}<span class="badge success">Yes</span>{% else %}<span class="badge warning">Not matched</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  </div>
+</section>
+{% endif %}
+{% if machine.commissioning.connection_ok %}<div><a class="btn" href="{{ next_url }}">Continue</a></div>{% endif %}

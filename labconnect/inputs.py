@@ -43,6 +43,9 @@ class Heartbeat(s.Serializer):
     queue_depth = s.IntegerField(min_value=0, required=False)
     oldest_pending_at = s.DateTimeField(required=False, allow_null=True)
     last_error = s.RegexField(r"^[a-z0-9_. -]{0,96}$", allow_blank=True, required=False)
+    listening = s.BooleanField(required=False)
+    refused_peer = s.IPAddressField(required=False)
+    max_response_ms = s.IntegerField(min_value=0, max_value=600000, required=False)
 
 
 class ConfigInput(Input):
@@ -245,6 +248,20 @@ class BenchEvidence(s.Serializer):
                     "The measured direction must satisfy the qualified transport role and deadline."
                 )
         return evidence
+
+
+class ConnectionEdit(Input):
+    connection = s.DictField()
+
+    def validate(self, attrs):
+        # Only the site-specific parts change here; bind validation checks the result.
+        if not attrs["connection"] or set(attrs["connection"]) - {
+            "listen",
+            "peer_ip",
+            "port",
+        }:
+            raise s.ValidationError("Change the listener, analyzer address or port.")
+        return attrs
 
 
 class PauseInput(Input):

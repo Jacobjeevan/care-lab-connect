@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 from datetime import timedelta
+from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
@@ -24,7 +25,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from labconnect import inputs
-from labconnect.protocol import ProtocolError, get_profile, parse_result
+from labconnect.protocol import ProtocolError, get_profile
 
 from . import activity_config, services
 from .models import (
@@ -36,6 +37,8 @@ from .models import (
     Mapping,
     ProfileHold,
     Receipt,
+    care_specimens,
+    parse_for,
 )
 from .operators import (
     facility_uuid,
@@ -184,7 +187,7 @@ def receive(device, data):
         )
     if created and (device.status == "draft" or meta.get("commissioning") is True):
         try:
-            preview = parse_result(device.profile, raw)
+            preview = parse_for(device, device.profile, raw)
             item.metadata = {**meta, "preview": preview}
             item.status = "commissioning"
         except ProtocolError:
@@ -313,8 +316,21 @@ def commissioning_view(device):
         for m in current_approvals(device)
         if m.direction == "result"
     }
+    machine_code = {care: own for own, care in care_specimens(device).items()}
     preview["analytes"] = [
-        {**a, "mapped": (a["code"], a["unit"], preview["specimen_type"]) in approved}
+        {
+            **a,
+            "source_specimen": machine_code.get(
+                a.get("specimen", preview["specimen_type"]),
+                a.get("specimen", preview["specimen_type"]),
+            ),
+            "mapped": (
+                a["code"],
+                a["unit"],
+                a.get("specimen", preview["specimen_type"]),
+            )
+            in approved,
+        }
         for a in preview["analytes"]
     ]
     return preview
@@ -584,14 +600,33 @@ def commission(device, request):
         raise ValidationError(
             "Use the scanned barcode from the test receipt and confirm the connection."
         )
+    # Test runs add up, so a chemistry panel can be commissioned one activity at a time.
+    prior = device.commissioning if device.commissioning.get("receipt_ids") else {}
+    analytes = {(a["code"], a["specimen"]): a for a in prior.get("analytes", [])}
+    for v in preview["analytes"]:
+        analytes[(v["code"], preview["specimen_type"])] = {
+            **{k: v[k] for k in ["code", "value", "unit"]},
+            "specimen": preview["specimen_type"],
+            "receipt_id": str(receipt.id),
+        }
+    receipt_ids = [r for r in prior.get("receipt_ids", []) if r != str(receipt.id)]
+    receipt_ids.append(str(receipt.id))
+    wires = dict(
+        Receipt.objects.filter(device=device, pk__in=receipt_ids).values_list(
+            "id", "wire"
+        )
+    )
+    trace = hashlib.sha256()
+    for rid in receipt_ids:
+        trace.update(bytes(wires[UUID(rid)]))
     device.commissioning = {
         "receipt_id": str(receipt.id),
+        "receipt_ids": receipt_ids,
+        "trace_sha256": trace.hexdigest(),
         "barcode": data["barcode"],
         "connection_ok": True,
         "specimen_type": preview["specimen_type"],
-        "analytes": [
-            {k: v[k] for k in ["code", "value", "unit"]} for v in preview["analytes"]
-        ],
+        "analytes": sorted(analytes.values(), key=lambda a: (a["specimen"], a["code"])),
         "tested_at": timezone.now().isoformat(),
         "tested_by": str(operator_identifier(request.user)),
     }
@@ -684,6 +719,44 @@ def activate(device, request):
     return device_data(device)
 
 
+def edit_connection(facility, device, request):
+    data = validated(inputs.ConnectionEdit, request)
+    connection = {**device.connection, **data["connection"]}
+    if "push_address" in connection and "peer_ip" in data["connection"]:
+        # The push destination is the analyzer itself, so it follows the peer address.
+        port = connection["push_address"].rpartition(":")[2]
+        connection["push_address"] = f"{data['connection']['peer_ip']}:{port}"
+    inputs.DeviceInput(
+        data={
+            "gateway_id": str(device.gateway_id),
+            "name": device.name,
+            "profile": device.profile,
+            "mode": device.mode,
+            "capabilities": device.capabilities,
+            "connection": connection,
+        }
+    ).is_valid(raise_exception=True)
+    identity = "listen" if connection["transport"] == "mllp" else "port"
+    if any(
+        s.connection.get(identity) == connection[identity]
+        for s in Device.objects.filter(gateway=device.gateway).exclude(pk=device.pk)
+    ):
+        raise services.Conflict("This local connection already belongs to a device.")
+    before = device.connection
+    device.connection = connection
+    device.save(update_fields=["connection"])
+    services.audit(
+        device.gateway,
+        "connection_changed",
+        device.id,
+        device=device,
+        actor=request.user,
+        before=before,
+        after=connection,
+    )
+    return device_data(device)
+
+
 def work_action(facility, request, action, pk, details):
     from .clinical import sync_device
 
@@ -758,6 +831,7 @@ ACCESS = {
     "commission": "review",
     "activate": "approve",
     "pause": "manage",
+    "connection": "manage",
     "profile-pause": "manage",
     "send": "review",
     "rerun": "review",
@@ -962,6 +1036,8 @@ def operator(request, facility_id, action, pk=None, profile=None):
         return Response(commission(device, request))
     if action == "activate":
         return Response(activate(device, request))
+    if action == "connection":
+        return Response(edit_connection(facility, device, request))
     data = validated(inputs.PauseInput, request)
     device.paused = data["paused"]
     device.save(update_fields=["paused"])

@@ -1,6 +1,6 @@
 {% load console_display %}
 <section class="panel stack" aria-labelledby="issue-heading" id="issue-resolution">
-  <div class="panel-head"><h2 id="issue-heading">Resolve exception</h2><span class="badge warning">{{ issue.code|status_label }}</span></div>
+  <div class="panel-head"><h2 id="issue-heading">Resolve issue</h2><span class="badge warning">{{ issue.code|status_label }}</span></div>
   <p><strong>{{ issue_instrument }}</strong></p>
   <p>{{ issue.detail }}</p>
   <form method="post" action="{{ section_url }}#issue-resolution" class="stack">{% csrf_token %}
@@ -9,8 +9,8 @@
       <label class="field">Confirmed bench outcome
         <select name="disposition" required>
           <option value="">Choose outcome</option>
-          <option value="not_run">The instrument did not run these assays</option>
-          <option value="performed">The instrument performed these assays</option>
+          <option value="not_run">The analyzer did not run these tests</option>
+          <option value="performed">The analyzer ran these tests</option>
         </select>
       </label>
     {% else %}<input type="hidden" name="disposition" value="reviewed">{% endif %}

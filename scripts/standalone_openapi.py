@@ -329,7 +329,7 @@ def activity_paths():
             "reason": STRING,
             "status": {
                 "type": "string",
-                "enum": ["matched", "approved", "select", "conflict"],
+                "enum": ["matched", "approved", "select", "conflict", "manual"],
             },
         },
         tuple(observation),
@@ -338,7 +338,15 @@ def activity_paths():
         {
             **catalogue_row["properties"],
             "specimens": array(
-                obj({**catalogue_row["properties"], "type": STRING, "system": STRING})
+                obj(
+                    {
+                        **catalogue_row["properties"],
+                        "type": STRING,
+                        "system": STRING,
+                        "machine": array(STRING),
+                        "choosable": BOOL,
+                    }
+                )
             ),
             "observations": array(observation_schema),
         }
@@ -347,6 +355,7 @@ def activity_paths():
         {
             "activities": array(reviewed),
             "assays": array(obj({k: STRING for k in assay})),
+            "specimen_options": array(STRING),
             "blockers": array(STRING),
             "expected_revision": {"type": "integer", "minimum": 0},
             "preview_token": STRING,
@@ -355,7 +364,7 @@ def activity_paths():
     reviewed_example = {
         **activity,
         "version": 1,
-        "specimens": [specimen],
+        "specimens": [{**specimen, "machine": ["EDTA"], "choosable": False}],
         "observations": [observation],
     }
     operations = [
@@ -380,6 +389,7 @@ def activity_paths():
             {
                 "activities": [reviewed_example],
                 "assays": [assay],
+                "specimen_options": ["EDTA"],
                 "blockers": [],
                 "preview_token": token,
                 "expected_revision": 0,
@@ -396,6 +406,40 @@ def activity_paths():
                 {"activity_revision": {"type": "integer"}, "activities": array(summary)}
             ),
             {"activity_revision": 1, "activities": [activity]},
+        ),
+        (
+            "devices/{pk}/connection/",
+            "post",
+            "lc-connection",
+            "Change a bound device's listener, analyzer address or serial port. The gateway applies it on its next poll.",
+            "ConnectionEdit",
+            {"connection": {"peer_ip": "192.0.2.10"}},
+            obj(
+                {
+                    "id": UUID_FIELD,
+                    "name": STRING,
+                    "profile": STRING,
+                    "mode": STRING,
+                    "capabilities": array(STRING),
+                    "connection": {"type": "object"},
+                    "paused": BOOL,
+                    "status": STRING,
+                }
+            ),
+            {
+                "id": "00000000-0000-4000-8000-000000000050",
+                "name": "ADX-340",
+                "profile": "adx-heme-340-v1",
+                "mode": "results",
+                "capabilities": ["results"],
+                "connection": {
+                    "transport": "mllp",
+                    "listen": "0.0.0.0:2575",
+                    "peer_ip": "192.0.2.10",
+                },
+                "paused": False,
+                "status": "draft",
+            },
         ),
     ]
     paths = {}

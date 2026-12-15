@@ -6,10 +6,14 @@ from uuid import uuid4
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core import signing
 from django.test import Client, TestCase, override_settings
+from rest_framework.test import APITestCase
 
 from standalone.models import ActivityBinding, Device, Gateway, Mapping
 from standalone.operators import role_names
+from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
+from tests.test_standalone_activity import SetupActivities
 
 FACILITY = "b6728298-9524-45cc-a615-d40c3c90fbc3"
 
@@ -80,7 +84,7 @@ class SetupConfirmationTests(TestCase):
             source_code="WBC",
             definition_id=definition["id"],
         )
-        self.assertContains(response, "Mapping preview")
+        self.assertContains(response, "Match preview")
         return response.context["mapping_review"], response.context["mapping"][
             "expected_version"
         ]
@@ -141,7 +145,7 @@ class SetupConfirmationTests(TestCase):
         )
 
     def test_revoked_gateway_allows_only_confirmed_release(self):
-        self.url = f"/facilities/{FACILITY}?tab=machine-setup"
+        self.url = f"/facilities/{FACILITY}?tab=facility-setup&machine={self.machine.pk}&step=3"
         self.machine.gateway.revoked = True
         self.machine.gateway.save(update_fields=["revoked"])
         self.machine.activity_revision = 4
@@ -161,13 +165,13 @@ class SetupConfirmationTests(TestCase):
             side_effect=AssertionError("A revoked machine has no catalogue editor."),
         ):
             initial = self.browser.get(self.url)
-            self.assertContains(initial, "Review release of all activities")
-            self.assertNotContains(initial, "Find CARE activities")
+            self.assertContains(initial, "Review release of all tests")
+            self.assertNotContains(initial, "Find CARE tests")
             self.assertEqual(
                 self.post(action="review-requirements", revision="4").status_code, 400
             )
             review = self.post(action="review-release", revision="4")
-        self.assertContains(review, "Remove all activities and stop automatic routing")
+        self.assertContains(review, "Remove all tests and stop sending")
         state = review.context["review_state"]
         self.assertEqual(
             self.post(action="save-setup", review_state=state).status_code, 400
@@ -188,3 +192,56 @@ class SetupConfirmationTests(TestCase):
         self.assertIsNotNone(bound.retired_at)
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.activity_revision, 5)
+
+
+@override_settings(
+    LABCONNECT_TENANT="configuration", LABCONNECT_FACILITY_ID=ACTIVITY_FACILITY
+)
+class ComponentSetupFormTests(SetupActivities, APITestCase):
+    def test_each_component_is_a_selectable_row_and_saves(self):
+        self.results_only_adx()
+        self.url = f"/facilities/{ACTIVITY_FACILITY}?tab=facility-setup&machine={self.device.pk}&step=3"
+        diff = self.differential()
+        self.panel["observation_result_requirements"].append(diff)
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.actor)
+        browser.get(self.url)
+        token = browser.cookies[settings.CSRF_COOKIE_NAME].value
+
+        def post(**data):
+            return browser.post(
+                self.url,
+                {**data, "machine": str(self.device.pk), "csrfmiddlewaretoken": token},
+            )
+
+        option = signing.dumps(
+            {k: self.panel[k] for k in ("id", "slug", "title")},
+            salt="labconnect.console.activity",
+            compress=True,
+        )
+        review = post(action="review-requirements", revision="0", activity=option)
+        names = [f"assay_{diff['id']}|{code}" for code, *_ in self.PARTS]
+        for name in names:
+            self.assertContains(review, f'name="{name}"')
+        self.assertContains(review, "Differential count — Mid cells %")
+        choices = {
+            name: assay
+            for name, (_, _, assay, _) in zip(names, self.PARTS, strict=True)
+        }
+        changed = post(
+            action="review-changes",
+            review_state=review.context["review_state"],
+            **{f"assay_{self.wbc['id']}": "WBC"},
+            **choices,
+        )
+        self.assertEqual(changed.context["plan"]["blockers"], [])
+        saved = post(
+            action="save-setup",
+            review_state=changed.context["review_state"],
+            **{f"assay_{self.wbc['id']}": "WBC"},
+            **choices,
+        )
+        self.assertEqual(saved.status_code, 303)
+        self.assertEqual(
+            Mapping.objects.filter(definition_id=diff["id"]).count(), len(self.PARTS)
+        )

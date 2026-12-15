@@ -13,7 +13,7 @@
   "capabilities": {
     "results": {
       "supported": true,
-      "evidence": "simulated"
+      "evidence": "bench-verified"
     },
     "query": {
       "supported": true,
@@ -63,7 +63,7 @@
   },
   "driver_config": {
     "sample_field": "OBR-3",
-    "specimen": "EDTA",
+    "specimen": "LP15247-7",
     "not_results": "LINE|HISTOGRAM|SCATTERGRAM|^(?:15[0-9]{3}|30525-0|32207-3|8080-0|8081-1|PDW|NLR|PLR)(?:\\^|$)",
     "worklist": "orm-o01",
     "order_item": "00001^Automated Count^99MRC"
@@ -72,7 +72,7 @@
     {
       "code": "WBC",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -86,7 +86,7 @@
     {
       "code": "LYM",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -101,7 +101,7 @@
     {
       "code": "MID",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -115,7 +115,7 @@
     {
       "code": "GRAN",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -129,7 +129,7 @@
     {
       "code": "LYM_PER",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -144,7 +144,7 @@
     {
       "code": "MID_PER",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -158,7 +158,7 @@
     {
       "code": "GRAN_PER",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -172,7 +172,7 @@
     {
       "code": "RBC",
       "unit": "10*12/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -186,7 +186,7 @@
     {
       "code": "HGB",
       "unit": "g/dL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -200,7 +200,7 @@
     {
       "code": "HCT",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -214,7 +214,7 @@
     {
       "code": "MCV",
       "unit": "fL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -228,7 +228,7 @@
     {
       "code": "MCH",
       "unit": "pg",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -242,7 +242,7 @@
     {
       "code": "MCHC",
       "unit": "g/dL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -256,7 +256,7 @@
     {
       "code": "RDW_CV",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -270,7 +270,7 @@
     {
       "code": "RDW_SD",
       "unit": "fL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -285,7 +285,7 @@
     {
       "code": "PLT",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -299,7 +299,7 @@
     {
       "code": "MPV",
       "unit": "fL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -313,7 +313,7 @@
     {
       "code": "PDW_CV",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -327,7 +327,7 @@
     {
       "code": "PDW_SD",
       "unit": "fL",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -341,7 +341,7 @@
     {
       "code": "PCT",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -355,7 +355,7 @@
     {
       "code": "PLCC",
       "unit": "10*9/L",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",
@@ -369,7 +369,7 @@
     {
       "code": "PLCR",
       "unit": "%",
-      "specimen": "EDTA",
+      "specimen": "LP15247-7",
       "flags": [
         "N",
         "H",

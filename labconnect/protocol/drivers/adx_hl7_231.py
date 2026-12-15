@@ -1,4 +1,4 @@
-"""ADX HL7 v2.3.1 family over MLLP (ADX-HEME-340 first), per the vendor HL7 interface manuals.
+"""ADX HL7 v2.3.1 family over MLLP (ADX-HEME-340, ADX-AUTOCHEM-200), per the vendor HL7 interface manuals.
 
 Shared by the family: MLLP framing, MSH checks, OBX parsing and the ORM^O01/ORR^O02
 worklist. A new model in the family is a profile only.
@@ -18,11 +18,25 @@ CONFIG_SCHEMA = {
     "properties": {
         "sample_field": {"enum": ["OBR-2", "OBR-3"]},
         "specimen": {"type": "string", "minLength": 1},
+        "specimen_field": {"const": "OBR-15"},
+        "specimens": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {"type": "string", "minLength": 1},
+        },
+        "kind_field": {"const": "MSH-16"},
         "not_results": {"type": "string", "minLength": 1, "format": "regex"},
         "worklist": {"enum": ["none", "orm-o01"]},
         "order_item": {"type": "string", "minLength": 1},
     },
-    "required": ["sample_field", "specimen", "not_results", "worklist"],
+    "required": ["sample_field", "not_results", "worklist"],
+    "oneOf": [
+        {"required": ["specimen"], "not": {"required": ["specimen_field"]}},
+        {
+            "required": ["specimen_field", "specimens"],
+            "not": {"required": ["specimen"]},
+        },
+    ],
     "allOf": [
         {
             "if": {"properties": {"worklist": {"const": "orm-o01"}}},
@@ -93,21 +107,68 @@ def _adxanalyte(row, time, codes):
     # Unit spelling only, no value change: UCUM writes 10*9/L, and 1 um^3 is exactly 1 fL.
     unit = re.sub(r"^10\^([0-9]+)/", r"10*\1/", row[6].strip())
     unit = "fL" if unit in {"um^3", "um3"} else unit
+    # UCUM is case-sensitive: the AutoChem writes deciliter as "dl", UCUM as "dL".
+    unit = re.sub(r"/dl$", "/dL", unit)
     obx_time = row[14] or time
     return analyte(code, raw, unit, row[7], row[8], row[11], obx_time, kind)
+
+
+# MSH-16 on chemistry models (E-LAB manual): 0 sample, 1 calibration, 2 QC.
+KINDS = {"0": "P", "1": "C", "2": "Q"}
+
+
+def _adx_specimen(hl7, obr):
+    if "specimen" in hl7:
+        return hl7["specimen"]
+    name = obr[15].strip().casefold()
+    found = [v for k, v in hl7["specimens"].items() if k.casefold() == name]
+    if not found:
+        raise ProtocolError("unmapped_specimen")
+    return found[0]
+
+
+def _adx_setpoints(obr, codes, role, tested):
+    # QC and calibration carry no OBX: one value per level in OBR-20 (QC) or OBR-18 (STD response).
+    test = _field(obr, 2)
+    code = codes.get(test.upper()) or "TEST_" + re.sub(r"[^A-Za-z0-9]", "_", test)[:80]
+    values = obr[20 if role == "Q" else 18].split("^")
+    return [
+        analyte(f"{code}_{i}", v.strip(), "", "", "", "F", tested, "NM")
+        for i, v in enumerate(values, 1)
+    ]
 
 
 def _adx_result(cfg, wire):
     hl7, codes, not_result = _adx_model(cfg)
     rows = _adx_records(wire)
     msg, role = _adx_header(rows[0], "ORU^R01")
+    if hl7.get("kind_field") == "MSH-16":
+        head = rows[0] + [""] * 16  # MSH-n is split index n-1
+        if head[15] not in KINDS:
+            raise ProtocolError("unsupported_header")
+        role = KINDS[head[15]]
     at = [i for i, r in enumerate(rows) if r[0] == "OBR"]
     if len(at) != 1:
         raise ProtocolError("invalid_oru_layout")
-    obr = rows[at[0]] + [""] * 8
-    accession = _field(obr, int(hl7["sample_field"].removeprefix("OBR-")))
+    obr = rows[at[0]] + [""] * 21
     # Short TS forms are legal HL7 but not an exact instant; keep them out of instrument_time.
     tested = obr[7] if re.fullmatch(r"[0-9]{14}", obr[7]) else ""
+    if hl7.get("kind_field") and role != "P":
+        test = _field(obr, 2)
+        analytes = _adx_setpoints(obr, codes, role, tested)
+        sent = re.sub(r"[^0-9]", "", rows[0][6])
+        kind = "QC" if role == "Q" else "CAL"
+        run_id = f"{kind}-{test}:{tested}" if tested else f"{kind}-{test}"
+        return run(
+            f"{msg}.{sent}" if sent else msg,
+            run_id,
+            f"{kind}-{test}",
+            "QC",
+            role,
+            analytes,
+            "",
+        )
+    accession = _field(obr, int(hl7["sample_field"].removeprefix("OBR-")))
     analytes = [
         _adxanalyte(r, tested, codes)
         for r in rows[at[0] + 1 :]
@@ -120,7 +181,9 @@ def _adx_result(cfg, wire):
     # MSH-10 is a small counter that can restart; MSH-7 keeps distinct messages distinct.
     sent = re.sub(r"[^0-9]", "", rows[0][6])
     message_id = f"{msg}.{sent}" if sent else msg
-    return run(message_id, run_id, accession, hl7["specimen"], role, analytes, "")
+    return run(
+        message_id, run_id, accession, _adx_specimen(hl7, obr), role, analytes, ""
+    )
 
 
 def _adx_query(wire):
