@@ -27,6 +27,11 @@ type mllpDriver interface {
 	reply(wire []byte, id string) (func([]byte) bool, []byte)
 }
 
+// A heartbeater sends keep-alive bytes between MLLP frames; the session drops them.
+type heartbeater interface {
+	heartbeat(b byte) bool
+}
+
 var drivers = map[string]driver{}
 
 func register(g driver, profiles ...string) {

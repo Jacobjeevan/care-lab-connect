@@ -167,8 +167,13 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 	r := bufio.NewReader(c)
 	for ctx.Err() == nil {
 		c.SetReadDeadline(time.Time{})
-		if _, e := r.Peek(1); e != nil {
+		p, e := r.Peek(1)
+		if e != nil {
 			return e
+		}
+		if h, ok := m.(heartbeater); ok && h.heartbeat(p[0]) {
+			_, _ = r.Discard(1)
+			continue
 		}
 		c.SetReadDeadline(time.Now().Add(responseTimeout))
 		wire, e := readMLLP(r)
