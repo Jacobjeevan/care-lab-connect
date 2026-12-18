@@ -217,6 +217,52 @@ def _adx_query_response(cfg, query, work, status):
     return out
 
 
+def _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent):
+    if _adx_result(cfg, wire)["sample_kind"] != "patient":
+        raise ProtocolError("test_copy_not_patient")
+    hl7, _, not_result = _adx_model(cfg)
+    rows = _adx_records(wire)
+    # Only MSH, an empty PID, the OBR fields the driver reads and the result OBX survive.
+    msh = rows[0] + [""] * 10
+    msh[6], msh[9] = sent, identifier(control_id)
+    source = next(r for r in rows if r[0] == "OBR") + [""] * 21
+    obr = ["OBR", "1"] + [""] * 14
+    obr[int(hl7["sample_field"].removeprefix("OBR-"))] = identifier(sample_id)
+    obr[7] = sent
+    if "specimen_field" in hl7:
+        obr[15] = source[15]
+    results = [
+        r + [""] * 12
+        for r in rows
+        if r[0] == "OBX"
+        and len(r) > 3
+        and r[2] == "NM"
+        and not not_result.search(r[3].upper().replace(" ", ""))
+    ]
+    obx = [
+        [
+            "OBX",
+            str(n),
+            "NM",
+            r[3],
+            "",
+            r[5],
+            r[6],
+            r[7],
+            r[8],
+            "",
+            "",
+            "F",
+        ]
+        for n, r in enumerate(results, 1)
+    ]
+    segments = [msh[: len(rows[0])], ["PID", "1"], obr, *obx]
+    out = b"\x0b" + "\r".join("|".join(r) for r in segments).encode() + b"\r\x1c\r"
+    if _adx_result(cfg, out)["accession"] != sample_id:
+        raise ProtocolError("test_copy_mismatch")
+    return out
+
+
 @register
 class ADXHL7(Driver):
     name = "adx-hl7-2.3.1"
@@ -237,3 +283,6 @@ class ADXHL7(Driver):
 
     def render_query_response(self, cfg, query, work, status):
         return _adx_query_response(cfg, query, work, status)
+
+    def deidentified_copy(self, cfg, wire, sample_id, control_id, sent):
+        return _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent)

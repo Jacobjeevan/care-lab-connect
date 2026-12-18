@@ -586,10 +586,17 @@ def _order_ids(device, discovery_cache=None):
     return sorted(discovered.union(str(pk) for pk in pending))
 
 
+def may_post(device, test_copy=False):
+    """Live analyzers post results; a test copy also posts while one is being set up."""
+    return active(device) or (
+        test_copy and device.status == "draft" and not device.effective_paused
+    )
+
+
 @transaction.atomic
-def _sync_label(device, label):
+def _sync_label(device, label, test_copy=False):
     device = Device.objects.select_for_update(no_key=True).get(pk=device.pk)
-    if not active(device) or device.gateway.revoked:
+    if not may_post(device, test_copy) or device.gateway.revoked:
         return
     status, found = scoped(device.gateway.facility_id).label(label)
     if status == "blocked":
@@ -605,9 +612,9 @@ def _sync_label(device, label):
             _withdraw(device, item)
 
 
-def sync_device(device, accession=None):
+def sync_device(device, accession=None, test_copy=False):
     if accession is not None:
-        _sync_label(device, accession)
+        _sync_label(device, accession, test_copy)
         return
     if active(device) and not device.gateway.revoked:
         for label in sorted(_order_labels(device, _order_ids(device))):

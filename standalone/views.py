@@ -4,8 +4,9 @@ import base64
 import hashlib
 import json
 import secrets
-from datetime import timedelta
-from uuid import UUID
+from datetime import datetime, timedelta
+from datetime import timezone as tz
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import transaction
@@ -25,7 +26,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from labconnect import inputs
-from labconnect.protocol import ProtocolError, get_profile
+from labconnect.protocol import ProtocolError, deidentified_copy, get_profile
 
 from . import activity_config, services
 from .models import (
@@ -157,6 +158,7 @@ def receive(device, data):
         "retry_at",
         "processing_failures",
         "edge_envelope_hash",
+        "test_copy",
     }.intersection(meta):
         raise ValidationError("Protocol metadata contains reserved fields.")
     envelope_hash = digest(
@@ -402,7 +404,14 @@ def dashboard(request, facility):
             }
         )
     receipt_items = []
-    for r in receipts.defer("wire").order_by("-received_at")[:100]:
+    recent = list(receipts.defer("wire").order_by("-received_at")[:100])
+    # Set-up samples stay listed after go-live: step 4 sends test copies of them.
+    recent += (
+        receipts.defer("wire")
+        .filter(status="commissioning")
+        .exclude(pk__in=[r.pk for r in recent])
+    )
+    for r in recent:
         rec = {
             "id": r.id,
             "device_id": r.device_id,
@@ -641,6 +650,66 @@ def commission(device, request):
     return commissioning_view(device)
 
 
+def test_copy(facility, request, pk):
+    """Replay a stored message, de-identified, to a CARE test sample the operator typed."""
+    from .clinical import may_post, resolve_accession
+
+    sample_id = validated(inputs.TestCopyInput, request)["sample_id"]
+    source = get_object_or_404(
+        Receipt,
+        pk=pk,
+        device__gateway__facility_id=facility,
+        device__gateway__tenant=tenant(),
+    )
+    device = scoped_device(facility, source.device_id)
+    if not may_post(device, test_copy=True) or device.gateway.revoked:
+        raise services.Conflict(
+            "This analyzer is paused, so test copies can’t be sent."
+        )
+    sent = datetime.now(tz(timedelta(hours=5, minutes=30))).strftime("%Y%m%d%H%M%S")
+    try:
+        wire = deidentified_copy(
+            device.profile,
+            bytes(source.wire),
+            sample_id,
+            "LC" + secrets.token_hex(8),
+            sent,
+        )
+    except ProtocolError as exc:
+        raise ValidationError(
+            "A test copy is not supported for this analyzer."
+            if str(exc) == "test_copy_unsupported"
+            else "This message can’t be sent as a test copy. Choose a patient sample result."
+        ) from exc
+    if not resolve_accession(device, sample_id):
+        raise ValidationError(
+            "This sample ID is not a collected sample at this facility in CARE."
+        )
+    copy = Receipt.objects.create(
+        device=device,
+        profile=device.profile,
+        edge_id=uuid4(),
+        wire=wire,
+        digest=digest(wire),
+        captured_at=timezone.now(),
+        metadata={
+            "test_copy": True,
+            "source_receipt": str(source.id),
+            "operator": str(operator_identifier(request.user)),
+        },
+    )
+    services.audit(
+        device.gateway,
+        "test_copy_sent",
+        copy.id,
+        device=device,
+        actor=request.user,
+        source_receipt=str(source.id),
+        sample_id=sample_id,
+    )
+    return {"receipt_id": copy.id, "status": copy.status}
+
+
 def activate(device, request):
     data = validated(inputs.ActivateInput, request)
     level = data["level"]
@@ -838,6 +907,7 @@ ACCESS = {
     "resolve": "review",
     "refresh": "review",
     "raw": "approve",
+    "test-copy": "review",
 }
 
 
@@ -974,6 +1044,8 @@ def operator(request, facility_id, action, pk=None, profile=None):
         )
         response["Cache-Control"] = "private, no-store"
         return response
+    if action == "test-copy":
+        return Response(test_copy(facility, request, pk))
     if action == "refresh":
         from .clinical import sync_device
 

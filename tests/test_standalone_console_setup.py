@@ -1,5 +1,7 @@
 """Scoped and replay-safe mapping/release confirmations through the real HTML forms."""
 
+import os
+from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -8,10 +10,16 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core import signing
 from django.test import Client, TestCase, override_settings
-from rest_framework.test import APITestCase
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+from rest_framework.test import APITestCase, APITransactionTestCase
 
-from standalone.models import ActivityBinding, Device, Gateway, Mapping
+from standalone.clinical_models import TubeLink
+from standalone.clinical_results import process_receipt
+from standalone.models import ActivityBinding, Audit, Device, Gateway, Mapping, Receipt
 from standalone.operators import role_names
+from standalone.tasks import reconcile
+from standalone.views import digest, receive
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -245,3 +253,227 @@ class ComponentSetupFormTests(SetupActivities, APITestCase):
         self.assertEqual(
             Mapping.objects.filter(definition_id=diff["id"]).count(), len(self.PARTS)
         )
+
+
+@override_settings(
+    LABCONNECT_TENANT="configuration", LABCONNECT_FACILITY_ID=ACTIVITY_FACILITY
+)
+class TestCopyTests(SetupActivities, APITransactionTestCase):
+    """A stored AutoChem message replayed, de-identified, to a CARE test sample."""
+
+    SAMPLE = "TS-90001"
+    # Synthetic set-up message: made-up patient, LFT (ALT) and KFT (CREA) in one run.
+    ORIGINAL = (
+        b"\x0bMSH|^~\\&|E-LAB|ES-200|||20261208110202||ORU^R01|7|P|2.3.1||||0||UNICODE||\r"
+        b"PID|1||MRN4471||Doe^Jane||19851001000000|F\r"
+        b"PV1|1|Inpatient|Ward 3\r"
+        b"OBR|1|AC4471|10|E-LAB^ES-200|N|20261208103253|20261208105253|||||||| Serum|||\r"
+        b"OBX|1|NM|3|SGPT|35|U/L|0-40|N|||F||35|20261208105253|||\r"
+        b"OBX|2|NM|10|CREATSR|1.42|mg/dL|0.6-1.3|H|||F||1.42|20261208105253|||\r"
+        b"\x1c\r"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.actor.groups.add(
+            Group.objects.get_or_create(name=role_names()["review"])[0]
+        )
+        self.device.profile = "adx-autochem-200-v1"
+        self.device.mode = "results"
+        self.device.capabilities = ["results"]
+        self.device.save()
+        self.specimen["type_collected"]["code"] = "SER"
+        self.alt = self.observation("ALT", "1742-6", "U/L")
+        self.crea = self.observation("Creatinine", "2160-0", "mg/dL")
+        lft, kft = self.activity("lft", [self.alt]), self.activity("kft", [self.crea])
+        self.panels.clear()
+        self.panels.update(lft=lft, kft=kft)
+        self.remote.activities.return_value = [lft, kft]
+        self.assertEqual(self.confirm(self.selection(lft, kft)).status_code, 200)
+        Device.objects.filter(pk=self.device.pk).update(status="bench_verified")
+        self.source = Receipt.objects.create(
+            device=self.device,
+            profile=self.device.profile,
+            edge_id=uuid4(),
+            wire=self.ORIGINAL,
+            digest="original",
+            captured_at=timezone.now(),
+            status="commissioning",
+            metadata={"preview": {"accession": "AC4471"}},
+        )
+        location = str(uuid4())
+        encounter = {
+            "id": str(uuid4()),
+            "facility": {"id": ACTIVITY_FACILITY},
+            "patient": {"id": str(uuid4())},
+        }
+        self.tube = {
+            "id": str(uuid4()),
+            "accession_identifier": self.SAMPLE,
+            "status": "available",
+            "received_time": "2026-12-08T09:00:00+05:30",
+            "specimen_type": {"system": "urn:test:specimens", "code": "SER"},
+            "specimen_definition": {"id": self.specimen["id"]},
+        }
+        self.orders = {
+            panel["slug"]: {
+                "id": str(uuid4()),
+                "status": "active",
+                "intent": "order",
+                "activity_definition": {"id": panel["id"]},
+                "created_date": "2026-12-08T08:00:00+05:30",
+                "modified_date": "2026-12-08T08:00:00+05:30",
+                "locations": [{"id": location}],
+                "specimens": [self.tube],
+                "diagnostic_reports": [],
+                "encounter": encounter,
+            }
+            for panel in (lft, kft)
+        }
+        TubeLink.objects.create(
+            facility_id=ACTIVITY_FACILITY,
+            specimen_id=self.tube["id"],
+            service_request_id=self.orders["kft"]["id"],
+            accession=self.SAMPLE,
+            approved_by=self.actor,
+        )
+        self.reports: list[dict[str, Any]] = []
+        by_id = {o["id"]: o for o in self.orders.values()}
+        slugs = {d["slug"]: d for d in (self.alt, self.crea)}
+        remote = self.remote
+        remote.facility, remote.username = ACTIVITY_FACILITY, "bridge"
+        remote.label.side_effect = lambda code: (
+            ("found", (self.orders["lft"], self.tube))
+            if code == self.SAMPLE
+            else ("missing", None)
+        )
+        remote.order.side_effect = lambda pk: by_id.get(str(pk))
+        remote.panel.side_effect = lambda order: next(
+            p for p in (lft, kft) if p["id"] == order["activity_definition"]["id"]
+        )
+        remote.reports.side_effect = lambda patient, order_id: [
+            {k: r[k] for k in ("id", "status", "note", "modified_date")}
+            for r in self.reports
+            if r["service_request"]["id"] == str(order_id)
+        ]
+        remote.report.side_effect = lambda patient, pk: next(
+            (r for r in self.reports if r["id"] == str(pk)), None
+        )
+
+        def create_report(patient, body):
+            self.reports.append(
+                {
+                    "id": str(uuid4()),
+                    "status": body["status"],
+                    "note": body["note"],
+                    "modified_date": "2026-12-08T09:10:00+05:30",
+                    "service_request": {"id": body["service_request"]},
+                    "encounter": encounter,
+                    "created_by": {"username": "bridge"},
+                    "observations": [],
+                }
+            )
+
+        def add_observation(patient, report, body):
+            target = next(r for r in self.reports if r["id"] == str(report))
+            target["observations"].append(
+                {
+                    **body["observation"],
+                    "id": str(uuid4()),
+                    "observation_definition": {
+                        "id": slugs[body["observation_definition"]]["id"]
+                    },
+                    "created_by": {"username": "bridge"},
+                    "updated_by": {"username": "bridge"},
+                }
+            )
+
+        remote.create_report.side_effect = create_report
+        remote.add_observation.side_effect = add_observation
+        self.enterContext(
+            patch("standalone.clinical_results.scoped", return_value=remote)
+        )
+        self.enterContext(patch.dict(os.environ, {"CARE_LOCATION_IDS": location}))
+        self.url = f"/facilities/{ACTIVITY_FACILITY}?tab=facility-setup&machine={self.device.pk}&step=4"
+        self.browser = Client(enforce_csrf_checks=True)
+        self.browser.force_login(self.actor)
+        self.assertContains(self.browser.get(self.url), "Send a test copy")
+
+    def send(self, sample_id):
+        return self.browser.post(
+            self.url,
+            {
+                "action": "test-copy",
+                "machine": str(self.device.pk),
+                "receipt_id": str(self.source.pk),
+                "sample_id": sample_id,
+                "csrfmiddlewaretoken": self.browser.cookies[
+                    settings.CSRF_COOKIE_NAME
+                ].value,
+            },
+        )
+
+    def test_copy_posts_each_value_to_its_order_without_patient_details(self):
+        self.assertEqual(self.send(self.SAMPLE).status_code, 303)
+        copy = Receipt.objects.get(metadata__test_copy=True)
+        wire = bytes(copy.wire)
+        self.assertEqual(copy.status, "pending")
+        self.assertEqual(copy.metadata["source_receipt"], str(self.source.pk))
+        for kept_out in [
+            b"Doe",
+            b"Jane",
+            b"MRN4471",
+            b"AC4471",
+            b"PV1",
+        ]:
+            self.assertNotIn(kept_out, wire)
+        self.assertIn(b"\rPID|1\r", wire)
+        self.assertTrue(
+            Audit.objects.filter(action="test_copy_sent", subject=copy.pk).exists()
+        )
+        self.assertEqual(process_receipt(copy.pk), "processed")
+        posted = {
+            r["service_request"]["id"]: [
+                (o["observation_definition"]["id"], o["value"]["value"])
+                for o in r["observations"]
+            ]
+            for r in self.reports
+        }
+        self.assertEqual(
+            posted,
+            {
+                self.orders["lft"]["id"]: [(self.alt["id"], "35")],
+                self.orders["kft"]["id"]: [(self.crea["id"], "1.42")],
+            },
+        )
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "commissioning")
+
+    def test_copy_posts_before_go_live_through_the_worker(self):
+        Device.objects.filter(pk=self.device.pk).update(status="draft")
+        self.assertEqual(self.send(self.SAMPLE).status_code, 303)
+        reconcile()
+        copy = Receipt.objects.get(metadata__test_copy=True)
+        self.assertEqual(copy.status, "processed")
+        self.assertEqual(len(self.reports), 2)
+        # Only the copy posts: the analyzer's own receipts still wait for go-live.
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "commissioning")
+
+    def test_gateway_cannot_mark_its_own_message_a_test_copy(self):
+        with self.assertRaisesRegex(ValidationError, "reserved fields"):
+            receive(
+                self.device,
+                {
+                    "wire_b64": self.ORIGINAL,
+                    "profile": self.device.profile,
+                    "digest": digest(self.ORIGINAL),
+                    "metadata": {"test_copy": True},
+                },
+            )
+
+    def test_unknown_sample_id_creates_nothing(self):
+        self.assertEqual(self.send("NOT-IN-CARE").status_code, 400)
+        self.assertEqual(self.send("TS-1").status_code, 400)
+        self.assertEqual(Receipt.objects.count(), 1)
+        self.remote.add_observation.assert_not_called()

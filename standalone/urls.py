@@ -29,7 +29,7 @@ for resource, actions in {
     "devices": ["commission", "activate", "pause", "connection"],
     "assignments": ["send", "rerun"],
     "exceptions": ["resolve"],
-    "receipts": ["raw"],
+    "receipts": ["raw", "test-copy"],
 }.items():
     for action in actions:
         urlpatterns.append(

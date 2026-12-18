@@ -16,6 +16,7 @@ from .care_api import CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
     approvals,
     identity,
+    may_post,
     observation_matches,
     scoped,
     specimen_matches,
@@ -102,7 +103,8 @@ def _match(row, parsed, allow_new):
             "The tube is unknown or matches more than one sample. Check its sample ID in CARE."
         )
     owner, tube = found
-    sync_device(dev, accession=tube["accession_identifier"])
+    test_copy = row.receipt.metadata.get("test_copy") is True
+    sync_device(dev, accession=tube["accession_identifier"], test_copy=test_copy)
     candidates = Assignment.objects.filter(device=dev, specimen_id=tube["id"])
     if parsed.get("work_id"):
         try:
@@ -176,11 +178,12 @@ def _match(row, parsed, allow_new):
         raise NeedsReview(
             "The test match was approved after this result arrived. Preview the result with the current match."
         )
+    # A test copy replays a stored result, so the order was never sent to the analyzer.
     eligible = (
         {"available", "completed"}
         if work.mode == "results"
         else {"sent", "acknowledged", "completed"}
-    )
+    ) | ({"available"} if test_copy else set())
     if work.status not in eligible or not eligible_now(work):
         raise NeedsReview(
             "At the bench, confirm the order version and that the analyzer accepted the order."
@@ -198,7 +201,11 @@ def _match(row, parsed, allow_new):
             service_request_id=order["id"],
         ).exists()
     )
-    if not linked or not valid_order(order, owner, tube) or not active(dev):
+    if (
+        not linked
+        or not valid_order(order, owner, tube)
+        or not may_post(dev, test_copy)
+    ):
         raise NeedsReview(
             "The CARE order or specimen is no longer eligible for this result."
         )
@@ -484,7 +491,7 @@ def _current_work(row, panel, tube, order):
         or work.status not in {"available", "sent", "acknowledged", "completed"}
         or not eligible_now(work)
         or work.device.gateway.revoked
-        or not active(work.device)
+        or not may_post(work.device, row.receipt.metadata.get("test_copy") is True)
     ):
         raise NeedsReview(
             "The lab PC, analyzer or worklist entry changed before posting to CARE."
@@ -744,7 +751,7 @@ def process_receipt(receipt_id):
         receipt = Receipt.objects.select_related("device__gateway").get(pk=receipt_id)
         if (
             receipt.status != "pending"
-            or not active(receipt.device)
+            or not may_post(receipt.device, receipt.metadata.get("test_copy") is True)
             or receipt.device.gateway.revoked
         ):
             return receipt.status

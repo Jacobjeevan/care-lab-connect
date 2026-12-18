@@ -182,6 +182,15 @@ class CommissionInput(Input):
     connection_ok = s.BooleanField()
 
 
+class TestCopyInput(Input):
+    sample_id = s.RegexField(
+        r"^[a-zA-Z0-9_.:/-]{5,96}$",
+        error_messages={
+            "invalid": "Type the CARE test sample ID: at least 5 letters or digits."
+        },
+    )
+
+
 class ActivateInput(Input):
     level = s.ChoiceField(["simulated", "bench_verified"])
     evidence = s.DictField(required=False)

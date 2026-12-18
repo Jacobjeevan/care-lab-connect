@@ -51,3 +51,9 @@ def parse_ack(profile, wire):
     if not cfg["capabilities"]["push"]["supported"]:
         raise ProtocolError("push_unsupported")
     return driver.parse_ack(cfg, wire)
+
+
+def deidentified_copy(profile, wire, sample_id, control_id, sent):
+    """A de-identified copy of a patient result, re-addressed to a CARE test sample."""
+    cfg, driver = _load(profile)
+    return driver.deidentified_copy(cfg, wire, sample_id, control_id, sent)
