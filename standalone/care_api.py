@@ -14,6 +14,7 @@ from django.conf import settings
 from rest_framework.exceptions import APIException
 
 _SCAN_BLOCKED = object()
+_SCAN_MULTIPLE = object()
 log = logging.getLogger(__name__)
 # NAT and Docker Desktop can drop an idle keep-alive socket without telling either end;
 # reusing one then hangs until the read timeout. Reconnect after this many idle seconds.
@@ -261,7 +262,7 @@ class Care:
             and response.status_code == 400
             and "Multiple specimens found" in response.text
         ):
-            return _SCAN_BLOCKED
+            return _SCAN_MULTIPLE
         if not 200 <= response.status_code < 300:
             if clinical_write and 400 <= response.status_code < 500:
                 raise CareWriteRejected()
@@ -322,6 +323,8 @@ class Care:
         )
         if tube is None:
             return "absent", None
+        if tube is _SCAN_MULTIPLE:
+            return "multiple", None
         if tube is _SCAN_BLOCKED or tube.get("accession_identifier") != accession:
             return "blocked", None
         sr = tube.get("service_request") or {}
