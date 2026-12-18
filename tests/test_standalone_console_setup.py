@@ -11,12 +11,15 @@ from django.contrib.auth.models import Group
 from django.core import signing
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase, APITransactionTestCase
 
 from standalone.clinical_models import TubeLink
 from standalone.clinical_results import process_receipt
 from standalone.models import ActivityBinding, Audit, Device, Gateway, Mapping, Receipt
 from standalone.operators import role_names
+from standalone.tasks import reconcile
+from standalone.views import digest, receive
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -445,6 +448,29 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
         )
         self.source.refresh_from_db()
         self.assertEqual(self.source.status, "commissioning")
+
+    def test_copy_posts_before_go_live_through_the_worker(self):
+        Device.objects.filter(pk=self.device.pk).update(status="draft")
+        self.assertEqual(self.send(self.SAMPLE).status_code, 303)
+        reconcile()
+        copy = Receipt.objects.get(metadata__test_copy=True)
+        self.assertEqual(copy.status, "processed")
+        self.assertEqual(len(self.reports), 2)
+        # Only the copy posts: the analyzer's own receipts still wait for go-live.
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "commissioning")
+
+    def test_gateway_cannot_mark_its_own_message_a_test_copy(self):
+        with self.assertRaisesRegex(ValidationError, "reserved fields"):
+            receive(
+                self.device,
+                {
+                    "wire_b64": self.ORIGINAL,
+                    "profile": self.device.profile,
+                    "digest": digest(self.ORIGINAL),
+                    "metadata": {"test_copy": True},
+                },
+            )
 
     def test_unknown_sample_id_creates_nothing(self):
         self.assertEqual(self.send("NOT-IN-CARE").status_code, 400)

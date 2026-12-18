@@ -158,6 +158,7 @@ def receive(device, data):
         "retry_at",
         "processing_failures",
         "edge_envelope_hash",
+        "test_copy",
     }.intersection(meta):
         raise ValidationError("Protocol metadata contains reserved fields.")
     envelope_hash = digest(
@@ -651,7 +652,7 @@ def commission(device, request):
 
 def test_copy(facility, request, pk):
     """Replay a stored message, de-identified, to a CARE test sample the operator typed."""
-    from .clinical import resolve_accession
+    from .clinical import may_post, resolve_accession
 
     sample_id = validated(inputs.TestCopyInput, request)["sample_id"]
     source = get_object_or_404(
@@ -661,8 +662,10 @@ def test_copy(facility, request, pk):
         device__gateway__tenant=tenant(),
     )
     device = scoped_device(facility, source.device_id)
-    if not services.active(device) or device.gateway.revoked:
-        raise services.Conflict("Test copies go to CARE only from a live analyzer.")
+    if not may_post(device, test_copy=True) or device.gateway.revoked:
+        raise services.Conflict(
+            "This analyzer is paused, so test copies can’t be sent."
+        )
     sent = datetime.now(tz(timedelta(hours=5, minutes=30))).strftime("%Y%m%d%H%M%S")
     try:
         wire = deidentified_copy(

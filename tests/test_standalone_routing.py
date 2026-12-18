@@ -262,6 +262,7 @@ class WorkerRoutingTests(TestCase):
             assignment_id=work.pk,
             revision=work.revision,
             mapping=Mapping.objects.get(device=self.device, direction="result"),
+            receipt=SimpleNamespace(metadata={}),
         )
         proposal.mapping_id = proposal.mapping.pk
         self.binding(self.device, self.other)
@@ -369,6 +370,7 @@ class WorkerRoutingTests(TestCase):
             revision=work.revision,
             mapping=mapping,
             mapping_id=mapping.pk,
+            receipt=SimpleNamespace(metadata={}),
         )
         _current_work(proposal, self.panel, tube, order)
         order["encounter"]["id"] = str(uuid4())
@@ -398,7 +400,9 @@ class WorkerRoutingTests(TestCase):
             run = SimpleNamespace(
                 device=self.device, accession=accession, specimen_type=specimen
             )
-            return SimpleNamespace(run=run, code=code)
+            return SimpleNamespace(
+                run=run, code=code, receipt=SimpleNamespace(metadata={})
+            )
 
         with self.assertRaises(NotOrdered):
             _match(row("PLT"), {}, False)

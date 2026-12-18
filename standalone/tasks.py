@@ -16,7 +16,14 @@ def reconcile():
         gateway__facility_id=settings.LABCONNECT_FACILITY_ID,
         gateway__revoked=False,
         paused=False,
-        status__in=["simulated", "bench_verified"],
+    )
+    # An analyzer still being set up only posts the test copies sent from its console.
+    test_copy = Q(status="pending", metadata__test_copy=True)
+    devices = (
+        devices.filter(status__in=["simulated", "bench_verified"])
+        | devices.filter(
+            status="draft", pk__in=Receipt.objects.filter(test_copy).values("device")
+        )
     ).order_by("id")
     discovery_cache: dict = {}
     for device in devices:
@@ -24,6 +31,7 @@ def reconcile():
             continue
         pending = (
             Receipt.objects.filter(device=device, status="pending")
+            .filter(Q() if device.status != "draft" else test_copy)
             .filter(
                 ~Q(metadata__has_key="retry_at")
                 | Q(metadata__retry_at__lte=timezone.now().isoformat())
