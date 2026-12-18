@@ -410,7 +410,7 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
             },
         )
 
-    def test_copy_posts_each_value_to_its_order_without_patient_data(self):
+    def test_copy_posts_each_value_to_its_order_without_patient_details(self):
         self.assertEqual(self.send(self.SAMPLE).status_code, 303)
         copy = Receipt.objects.get(metadata__test_copy=True)
         wire = bytes(copy.wire)
@@ -422,8 +422,6 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
             b"MRN4471",
             b"AC4471",
             b"PV1",
-            b"|35|",
-            b"|1.42|",
         ]:
             self.assertNotIn(kept_out, wire)
         self.assertIn(b"\rPID|1\r", wire)
@@ -441,8 +439,8 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
         self.assertEqual(
             posted,
             {
-                self.orders["lft"]["id"]: [(self.alt["id"], "20")],
-                self.orders["kft"]["id"]: [(self.crea["id"], "0.95")],
+                self.orders["lft"]["id"]: [(self.alt["id"], "35")],
+                self.orders["kft"]["id"]: [(self.crea["id"], "1.42")],
             },
         )
         self.source.refresh_from_db()

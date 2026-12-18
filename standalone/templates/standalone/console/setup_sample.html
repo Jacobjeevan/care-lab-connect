@@ -17,7 +17,7 @@
     {% if machine.status != "draft" %}
     <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
       <h4>Send a test copy</h4>
-      <p class="muted">Sends a copy of a received result to a CARE test sample, without patient details and with made-up values. Use it to check the path into CARE after a change, without running a new sample.</p>
+      <p class="muted">Sends a copy of a received result to a CARE test sample, with the same results but without patient details. Use it to check the path into CARE after a change, without running a new sample.</p>
       <div class="row">
         <label class="field">Result to copy<select name="receipt_id" required>{% if test_receipts|length != 1 %}<option value="">Choose a result</option>{% endif %}{% for r in test_receipts %}<option value="{{ r.id }}">{{ r.received_at|display_time }} · sample {{ r.accession }}</option>{% endfor %}</select></label>
         <div class="field"><label for="f-test-sample">CARE test sample ID</label><input id="f-test-sample" name="sample_id" autocomplete="off" minlength="5" maxlength="96" required aria-describedby="f-test-sample-hint"><small class="muted" id="f-test-sample-hint">A collected test sample in CARE. Results are posted to its orders.</small></div>

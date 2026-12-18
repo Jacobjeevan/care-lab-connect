@@ -217,23 +217,12 @@ def _adx_query_response(cfg, query, work, status):
     return out
 
 
-def _made_up(original, reference):
-    """A plausible value from the reference range that is never the original."""
-    bounds = [float(n) for n in re.findall(r"[0-9]+(?:\.[0-9]+)?", reference)]
-    low, high = bounds if len(bounds) == 2 else (1.0, 3.0)
-    for value in (low + high) / 2, low + (high - low) / 4, low + (high - low) * 3 / 4:
-        text = f"{value:.2f}".rstrip("0").rstrip(".")
-        if not NUMBER.fullmatch(original) or float(original) != float(text):
-            return text
-    raise ProtocolError("invalid_reference_range")
-
-
 def _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent):
     if _adx_result(cfg, wire)["sample_kind"] != "patient":
         raise ProtocolError("test_copy_not_patient")
     hl7, _, not_result = _adx_model(cfg)
     rows = _adx_records(wire)
-    # Only MSH, an empty PID, the OBR fields the driver reads and result OBX survive.
+    # Only MSH, an empty PID, the OBR fields the driver reads and the result OBX survive.
     msh = rows[0] + [""] * 10
     msh[6], msh[9] = sent, identifier(control_id)
     source = next(r for r in rows if r[0] == "OBR") + [""] * 21
@@ -257,10 +246,10 @@ def _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent):
             "NM",
             r[3],
             "",
-            _made_up(r[5], r[7]),
+            r[5],
             r[6],
             r[7],
-            "N",
+            r[8],
             "",
             "",
             "F",
