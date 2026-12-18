@@ -48,6 +48,9 @@ class Driver:
     def parse_ack(self, cfg, wire):
         raise ProtocolError("push_unsupported")
 
+    def deidentified_copy(self, cfg, wire, sample_id, control_id, sent):
+        raise ProtocolError("test_copy_unsupported")
+
 
 _DRIVERS = {}
 

@@ -526,7 +526,9 @@ def _facility_action(request, dashboard, api):
     op = post.get("action")
     _require(
         dashboard,
-        {"inspect-receipt": "review", "activate": "approve"}.get(op, "manage"),
+        {"inspect-receipt": "review", "test-copy": "review", "activate": "approve"}.get(
+            op, "manage"
+        ),
     )
     if op == "enroll":
         issue = api("lc-enroll", method="POST", data={"name": post.get("name", "")})
@@ -631,6 +633,28 @@ def _facility_action(request, dashboard, api):
         # Stay on the sample step so the results can be compared with the printout.
         return api.redirect(
             "Test sample checked. Compare the results below with the analyzer printout.",
+            machine=machine["id"],
+            step=4,
+        )
+    if op == "test-copy":
+        receipt = _find(
+            [
+                r
+                for r in dashboard["receipts"]
+                if str(r["device_id"]) == str(machine["id"])
+            ],
+            post.get("receipt_id"),
+            "Choose a result from this analyzer.",
+        )
+        sample_id = post.get("sample_id", "").strip()
+        api(
+            "lc-test-copy",
+            method="POST",
+            pk=receipt["id"],
+            data={"sample_id": sample_id},
+        )
+        return api.redirect(
+            f"Test copy sent to CARE sample {sample_id}. It shows in CARE within a minute.",
             machine=machine["id"],
             step=4,
         )
