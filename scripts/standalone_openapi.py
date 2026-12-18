@@ -441,6 +441,16 @@ def activity_paths():
                 "status": "draft",
             },
         ),
+        (
+            "receipts/{pk}/test-copy/",
+            "post",
+            "lc-test-copy",
+            "Send a de-identified copy of a stored result to a CARE test sample.",
+            "TestCopyInput",
+            {"sample_id": "LCTEST0001"},
+            obj({"receipt_id": UUID_FIELD, "status": STRING}),
+            {"receipt_id": "00000000-0000-4000-8000-000000000051", "status": "pending"},
+        ),
     ]
     paths = {}
     for (

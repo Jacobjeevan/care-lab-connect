@@ -923,6 +923,24 @@
         ],
         "type": "object"
       },
+      "TestCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sample_id": {
+            "pattern": "^[a-zA-Z0-9_.:/-]{5,96}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample_id"
+        ],
+        "type": "object"
+      },
       "TubeScan": {
         "properties": {
           "accession": {
@@ -8037,6 +8055,137 @@
           "Facility operations"
         ],
         "x-operator-role": "approve"
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/receipts/{pk}/test-copy/": {
+      "post": {
+        "operationId": "lc-test-copy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pk",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "sample_id": "LCTEST0001"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/TestCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "receipt_id": "00000000-0000-4000-8000-000000000051",
+                  "status": "pending"
+                },
+                "schema": {
+                  "properties": {
+                    "receipt_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "receipt_id",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current configuration or review."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "CsrfCookie": [],
+            "CsrfHeader": [],
+            "OperatorSession": []
+          }
+        ],
+        "summary": "Send a de-identified copy of a stored result to a CARE test sample.",
+        "tags": [
+          "Facility operations"
+        ],
+        "x-operator-role": "review"
       }
     },
     "/api/labconnect/v1/facilities/{facility_id}/refresh/": {

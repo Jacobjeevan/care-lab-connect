@@ -122,15 +122,16 @@ class WorkerRoutingTests(TestCase):
             activity_revision=revision,
         )
 
-    def binding(self, device, panel):
+    def binding(self, device, panel, definition=None, code="WBC"):
+        definition = definition or self.definition
         ids = []
         for direction in ["order", "result"]:
             mapping, _ = Mapping.objects.get_or_create(
                 device=device,
-                definition_id=self.definition["id"],
+                definition_id=definition["id"],
                 direction=direction,
                 version=1,
-                source_code="WBC",
+                source_code=code,
                 specimen_type="EDTA",
                 method="",
                 unit="10*3/uL",
@@ -144,7 +145,7 @@ class WorkerRoutingTests(TestCase):
             slug=panel["slug"],
             title=panel["title"],
             fingerprint=panel_fingerprint(panel),
-            assays={self.definition["id"]: {"source_code": "WBC", "mapping_ids": ids}},
+            assays={definition["id"]: {"source_code": code, "mapping_ids": ids}},
             revision=1,
             approved_by=self.user,
         )
@@ -416,6 +417,72 @@ class WorkerRoutingTests(TestCase):
         with self.assertRaises(NeedsReview) as caught:
             _match(row("PLT", accession=bare["accession_identifier"]), {}, False)
         self.assertNotIsInstance(caught.exception, NotOrdered)
+
+    def test_shared_sample_id_sends_each_value_to_the_order_that_asked_for_it(self):
+        platelets = {
+            **self.definition,
+            "id": str(uuid4()),
+            "slug": "plt",
+            "code": {"code": "777-3", "system": "http://loinc.org"},
+        }
+        plt_panel = {
+            **self.other,
+            "observation_result_requirements": [platelets],
+        }
+        self.panels[plt_panel["id"]] = plt_panel
+        self.device.mode = "results"
+        self.device.save(update_fields=["mode"])
+        self.binding(self.device, self.panel)
+        self.binding(self.device, plt_panel, platelets, "PLT")
+        cbc, first = self.place(self.panel)
+        plt, second = self.place(plt_panel)
+        label = second["accession_identifier"] = first["accession_identifier"]
+        for order in (cbc, plt):
+            order["created_date"] = "2026-03-01T10:00:00+00:00"
+        # Stock CARE refuses to look up a sample ID that is on two specimens.
+        self.care.label.side_effect = lambda _label: ("multiple", None)
+        self.care.orders_for_encounter.side_effect = lambda encounter: [
+            order
+            for order, _ in self.orders.values()
+            if order["encounter"]["id"] == encounter
+        ]
+        clinical.reconcile_page(self.device)
+        work = {
+            str(item.service_request_id): item
+            for item in Assignment.objects.filter(device=self.device)
+        }
+        self.assertEqual(set(work), {cbc["id"], plt["id"]})
+
+        def row(code):
+            run = SimpleNamespace(
+                device=self.device, accession=label, specimen_type="EDTA"
+            )
+            receipt = SimpleNamespace(captured_at=timezone.now(), metadata={})
+            return SimpleNamespace(run=run, code=code, receipt=receipt)
+
+        for code, order in (("WBC", cbc), ("PLT", plt)):
+            value = row(code)
+            _, posted_to, _ = _match(value, {}, True)
+            self.assertEqual(posted_to["id"], order["id"])
+            self.assertEqual(value.assignment, work[order["id"]])
+
+        # The same sample ID on another patient's visit: hold it, never split one tube.
+        stranger, third = self.place(plt_panel)
+        third["accession_identifier"] = label
+        stranger["encounter"] = {
+            **stranger["encounter"],
+            "id": str(uuid4()),
+            "patient": {"id": str(uuid4())},
+        }
+        clinical.reconcile_page(self.device)
+        self.assertTrue(
+            Issue.objects.filter(code="shared_sample_id", open=True).exists()
+        )
+        with self.assertRaises(NeedsReview):
+            _match(row("WBC"), {}, True)
+        self.assertFalse(
+            Assignment.objects.filter(service_request_id=stranger["id"]).exists()
+        )
 
     def test_unverifiable_accession_keeps_queue_and_blocks_transmission(self):
         self.binding(self.device, self.panel)

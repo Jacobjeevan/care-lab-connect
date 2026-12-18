@@ -190,14 +190,6 @@ class ClinicalTransportTests(SimpleTestCase):
             [response(403, {})],
             [
                 response(
-                    400,
-                    {
-                        "detail": "Multiple specimens found with the same accession identifier"
-                    },
-                )
-            ],
-            [
-                response(
                     200,
                     {
                         **scan,
@@ -218,6 +210,12 @@ class ClinicalTransportTests(SimpleTestCase):
                 patch.object(care.session, "request", side_effect=remote),
             ):
                 self.assertEqual(care.label(accession), ("blocked", None))
+        duplicate = response(
+            400,
+            {"detail": "Multiple specimens found with the same accession identifier"},
+        )
+        with patch.object(care.session, "request", return_value=duplicate):
+            self.assertEqual(care.label(accession), ("multiple", None))
         with patch.object(care.session, "request", return_value=response(404, {})):
             self.assertEqual(care.label(accession), ("absent", None))
         with patch.object(

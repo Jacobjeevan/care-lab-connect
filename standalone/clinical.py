@@ -50,10 +50,10 @@ def get_definition(device, definition_id):
     return matches[0]
 
 
-def tube_for(facility_id, scanned):
+def tube_for(facility_id, scanned, looked_up=None):
     care = scoped(facility_id)
     alias = TubeAlias.objects.filter(facility_id=facility_id, code=scanned).first()
-    status, direct = care.label(scanned)
+    status, direct = looked_up or care.label(scanned)
     if status == "blocked":
         return None
     if alias:
@@ -76,9 +76,81 @@ def collected(tube):
     )
 
 
+class SharedSampleId(CareUnavailable):
+    def __init__(self, accession):
+        super().__init__("This sample ID is on more than one patient visit in CARE.")
+        self.issue = {
+            "code": "shared_sample_id",
+            "detail": f"Sample ID {accession} is on more than one patient visit in CARE.",
+            "open": True,
+        }
+
+
+def shared_tubes(device, care, accession, hints=()):
+    """Every (order, tube) of one visit that carries a sample ID CARE has on
+    several specimens. None when the ID is on more than one visit: one physical
+    tube belongs to one patient, so its results must not be split between them."""
+
+    def tubes(order):
+        return [
+            (order, t)
+            for t in (order or {}).get("specimens") or []
+            if t.get("accession_identifier") == accession
+        ]
+
+    # Held until someone fixes the sample IDs in CARE and resolves the issue.
+    conflict = SharedSampleId(accession).issue
+    if Issue.objects.filter(device__gateway=device.gateway, **conflict).exists():
+        return None
+    known = (
+        {*hints}
+        | set(
+            Assignment.objects.filter(
+                device__gateway=device.gateway, accession=accession
+            ).values_list("service_request_id", flat=True)
+        )
+        | set(
+            TubeLink.objects.filter(
+                facility_id=care.facility, accession=accession
+            ).values_list("service_request_id", flat=True)
+        )
+    )
+    found = [
+        p for order_id in sorted(map(str, known)) for p in tubes(care.order(order_id))
+    ]
+    if not found:
+        # Stock CARE cannot list specimens by sample ID; find one current order carrying it.
+        for order_id in _order_ids(device):
+            if found := tubes(care.order(order_id)):
+                break
+    visits = {identity(order) for order, _ in found}
+    if len(visits) > 1:
+        return None
+    if not visits:
+        return []
+    siblings = care.orders_for_encounter(found[0][0]["encounter"]["id"])
+    return [p for sibling in siblings for p in tubes(care.order(sibling["id"]))]
+
+
+def tubes_for(device, scanned):
+    """Every (order, tube) for a sample ID; empty when unknown or ambiguous."""
+    care = scoped(device.gateway.facility_id)
+    looked_up = care.label(scanned)
+    if looked_up[0] == "multiple":
+        return shared_tubes(device, care, scanned) or []
+    found = tube_for(device.gateway.facility_id, scanned, looked_up)
+    return [found] if found else []
+
+
 def resolve_accession(device, scanned):
-    found = tube_for(device.gateway.facility_id, scanned)
-    return found[1]["accession_identifier"] if found and collected(found[1]) else None
+    return next(
+        (
+            t["accession_identifier"]
+            for _, t in tubes_for(device, scanned)
+            if collected(t)
+        ),
+        None,
+    )
 
 
 def identity(order):
@@ -594,18 +666,24 @@ def may_post(device, test_copy=False):
 
 
 @transaction.atomic
-def _sync_label(device, label, test_copy=False):
+def _sync_label(device, label, test_copy=False, hints=()):
     device = Device.objects.select_for_update(no_key=True).get(pk=device.pk)
     if not may_post(device, test_copy) or device.gateway.revoked:
         return
-    status, found = scoped(device.gateway.facility_id).label(label)
+    care = scoped(device.gateway.facility_id)
+    status, found = care.label(label)
+    pairs = (
+        shared_tubes(device, care, label, hints) if status == "multiple" else [found]
+    )
+    if pairs is None:
+        raise SharedSampleId(label)
     if status == "blocked":
         # A permission failure, conflict or mismatched scope is not evidence of
         # cancellation. Keep prior history, deny this dispatch, retry discovery.
         raise CareUnavailable(
             "CARE could not confirm a unique specimen in this facility."
         )
-    seen = _project(device, *found) if found else set()
+    seen = set().union(*(_project(device, *p) for p in pairs if p))
     previous = Assignment.objects.filter(device=device, parent=None, accession=label)
     for item in previous:
         if (str(item.service_request_id), str(item.specimen_id)) not in seen:
@@ -662,8 +740,10 @@ def reconcile_page(device, discovery_cache=None):
         )
         try:
             for label in sorted(_order_labels(device, [order_id])):
-                _sync_label(device, label)
-        except Exception:
+                _sync_label(device, label, hints=[order_id])
+        except Exception as error:
+            if isinstance(error, SharedSampleId):
+                Issue.objects.get_or_create(device=device, **error.issue)
             Issue.objects.get_or_create(
                 device=device, code="order_sync_failed", detail=detail, open=True
             )

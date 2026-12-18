@@ -21,7 +21,7 @@ from .clinical import (
     scoped,
     specimen_matches,
     sync_device,
-    tube_for,
+    tubes_for,
     valid_order,
 )
 from .clinical_models import (
@@ -97,15 +97,16 @@ def _report_identity(report, order):
 def _match(row, parsed, allow_new):
     dev = row.run.device
     care = scoped(dev.gateway.facility_id)
-    found = tube_for(dev.gateway.facility_id, row.run.accession)
-    if not found:
+    pairs = tubes_for(dev, row.run.accession)
+    if not pairs:
         raise NeedsReview(
             "The tube is unknown or matches more than one sample. Check its sample ID in CARE."
         )
-    owner, tube = found
     test_copy = row.receipt.metadata.get("test_copy") is True
-    sync_device(dev, accession=tube["accession_identifier"], test_copy=test_copy)
-    candidates = Assignment.objects.filter(device=dev, specimen_id=tube["id"])
+    sync_device(dev, accession=pairs[0][1]["accession_identifier"], test_copy=test_copy)
+    # One sample ID can carry several orders; each value goes to the one that asked for it.
+    tubes = {tube["id"]: (owner, tube) for owner, tube in pairs}
+    candidates = Assignment.objects.filter(device=dev, specimen_id__in=list(tubes))
     if parsed.get("work_id"):
         try:
             candidates = candidates.filter(pk=UUID(parsed["work_id"]))
@@ -167,6 +168,7 @@ def _match(row, parsed, allow_new):
             "Check the ordered test, its test match and the exact run. No single current order matches this result."
         )
     work, assay, mapped = matches[0]
+    owner, tube = tubes[str(work.specimen_id)]
     row.assignment, row.revision = work, work.revision
     row.mapping = Mapping.objects.get(
         device=dev,
@@ -514,18 +516,21 @@ def _current_work(row, panel, tube, order):
 
 
 def _fresh_target(care, order, definition, row, components=()):
-    fresh = tube_for(row.run.device.gateway.facility_id, row.run.accession)
+    fresh = [
+        pair
+        for pair in tubes_for(row.run.device, row.run.accession)
+        if pair[1]["id"] == str(row.assignment.specimen_id)
+    ]
     if not fresh:
         raise NeedsReview(
             "The sample changed before posting. Check the sample ID in CARE."
         )
-    owner, tube = fresh
+    owner, tube = fresh[0]
     current_order = owner if owner["id"] == order["id"] else care.order(order["id"])
     if (
         not current_order
         or not valid_order(current_order, owner, tube)
         or current_order.get("modified_date") != order.get("modified_date")
-        or tube["id"] != str(row.assignment.specimen_id)
     ):
         raise NeedsReview("The CARE order or specimen changed before posting.")
     available_panel = care.panel(current_order)
