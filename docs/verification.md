@@ -4,7 +4,7 @@
 
 The catalogue check compares the documented directions and assays with the shipped profile manifests. Commercial instrument entries link to published or supplied model-specific evidence. [Machine index](machines.md) · [Manual register](machine-manuals.md)
 
-The update tests exercise stable patch selection, authenticated asset digests, concurrent and interrupted runs, Linux and Windows service replacement and rollback, and registration of the daily schedules. The Compose rehearsal takes a seeded installation that already has the 0.6.0 migrations to 0.6.0, checks the saved receipt and database identity, and exercises a pending migration and a failed health check. The release workflow gates publication on the native service and standalone deployment suites. [Native checks](../.github/workflows/agent-native.yml) · [Server checks](../tests/test_update_server.py) · [Release workflow](../.github/workflows/release.yml)
+The update tests exercise stable patch selection, authenticated asset digests, concurrent and interrupted runs, Linux and Windows service replacement and rollback, and registration of the daily schedules. The Compose rehearsal builds its starting image from the same checkout relabelled 0.0.0, so it shares the build's migrations, then upgrades a seeded installation to the build's version, checks the saved receipt and database identity, and exercises a pending migration and a failed health check. The release workflow gates publication on the native service and standalone deployment suites. [Native checks](../.github/workflows/agent-native.yml) · [Server checks](../tests/test_update_server.py) · [Release workflow](../.github/workflows/release.yml)
 
 ## 0.4.0 standalone clinical qualification
 
