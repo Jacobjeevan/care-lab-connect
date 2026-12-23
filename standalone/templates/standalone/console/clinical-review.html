@@ -3,17 +3,32 @@
 {% block content %}
 <div class="stack">
   {% if case %}{% include "standalone/console/clinical_decision.html" %}{% endif %}
+  {% if sample %}
   <section class="panel stack" aria-labelledby="clinical-cases-heading">
-    <div class="panel-head"><h2 id="clinical-cases-heading">Results on hold</h2><span class="badge">{{ cases|length }}</span></div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Results on hold table"><table>
-      <thead><tr><th scope="col">Analyzer test</th><th scope="col">Reason for review</th><th scope="col">Action</th></tr></thead>
-      {% for s in samples %}<tbody>
-        <tr><th scope="rowgroup" colspan="3">Sample {{ s.accession }} · {{ s.instrument }} · {{ s.rows|length }} held · received {{ s.rows.0.received_at|display_time }}</th></tr>
-        {% for r in s.rows %}<tr><td><strong>{{ r.code }}</strong></td><td>{{ r.reason }}</td>
-          <td><form method="post" action="{{ section_url }}#case-preview">{% csrf_token %}<input type="hidden" name="action" value="case-preview"><input type="hidden" name="analyte_id" value="{{ r.id }}"><button type="submit" class="btn-link">Preview result<span class="sr-only"> for {{ r.code }} on sample {{ s.accession }}</span></button></form></td>
-        </tr>{% endfor %}
-      </tbody>{% empty %}<tbody><tr><td class="muted" colspan="3">No results are waiting for a decision.</td></tr></tbody>{% endfor %}
+    <p><a href="{{ list_url }}">Back to all samples on hold</a></p>
+    <div class="panel-head"><h2 id="clinical-cases-heading">Sample {{ sample.accession }} · {{ sample.instrument }}</h2><span class="badge">{{ cases|length }} held</span></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Held results for sample {{ sample.accession }}"><table>
+      <thead><tr><th scope="col">Analyzer test</th><th scope="col">Reason for review</th><th scope="col">Received</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for r in cases %}<tr><th scope="row">{{ r.code }}</th><td>{{ r.reason }}</td><td>{{ r.received_at|display_time }}</td>
+        <td><form method="post" action="{{ section_url }}#case-preview">{% csrf_token %}<input type="hidden" name="action" value="case-preview"><input type="hidden" name="analyte_id" value="{{ r.id }}"><button type="submit" class="btn-link">Preview result<span class="sr-only"> for {{ r.code }} on sample {{ sample.accession }}</span></button></form></td>
+      </tr>{% empty %}<tr><td class="muted" colspan="4">No results from this sample are waiting for a decision.</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
+  {% else %}
+  <section class="panel stack" aria-labelledby="clinical-cases-heading">
+    <div class="panel-head"><h2 id="clinical-cases-heading">Samples with results on hold</h2><span class="badge">{{ listing.count }}</span></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Samples with results on hold table"><table>
+      <thead><tr><th scope="col">Sample ID</th><th scope="col">Analyzer</th><th scope="col">Held tests</th><th scope="col">Reasons for review</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody>{% for s in listing.results %}<tr><th scope="row">{{ s.accession }}</th><td>{{ s.instrument }}</td><td>{{ s.held }}</td><td>{{ s.reasons|join:"; "|truncatechars:120 }}</td><td>{{ s.received_at|display_time }}</td>
+        <td><a class="btn-link" href="{{ s.url }}">Review tests<span class="sr-only"> on sample {{ s.accession }} from {{ s.instrument }}</span></a></td>
+      </tr>{% empty %}<tr><td class="muted" colspan="6">No results are waiting for a decision.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if listing.pages > 1 %}<nav class="row" aria-label="Samples on hold pages">
+      {% if previous_url %}<a href="{{ previous_url }}">Previous page</a>{% endif %}
+      <span>Page {{ listing.page }} of {{ listing.pages }}</span>
+      {% if next_url %}<a href="{{ next_url }}">Next page</a>{% endif %}
+    </nav>{% endif %}
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

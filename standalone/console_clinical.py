@@ -154,22 +154,35 @@ def work_context(dashboard, api, *, search="", instrument=""):
     }
 
 
-def review_context(dashboard, api):
+def review_context(dashboard, api, params):
     permission(dashboard, "review")
     names = bench_names(dashboard)
-    cases = api("standalone-clinical-cases")
-    samples = {}
-    for row in cases:
-        instrument = names.get(str(row["device_id"]), "Analyzer unavailable")
-        sample = samples.setdefault(
-            (row["accession"], instrument),
-            {"accession": row["accession"], "instrument": instrument, "rows": []},
-        )
-        sample["rows"].append({**row, "instrument": instrument})
+    accession, machine = params.get("sample"), params.get("machine")
+    if accession and machine:
+        machine = identifier(machine)
+        return {
+            "sample": {
+                "accession": accession,
+                "instrument": names.get(machine, "Analyzer unavailable"),
+            },
+            "cases": api(
+                "standalone-clinical-sample",
+                device_id=machine,
+                query={"accession": accession},
+            ),
+            "list_url": api.url(),
+            "section_url": api.url(sample=accession, machine=machine),
+        }
+    listing = api("standalone-clinical-samples", query={"page": params.get("page", 1)})
+    for s in listing["results"]:
+        s["instrument"] = names.get(s["device_id"], "Analyzer unavailable")
+        s["url"] = api.url(sample=s["accession"], machine=s["device_id"])
+    current = listing["page"]
     return {
-        "cases": cases,
-        "samples": list(samples.values()),
-        "section_url": api.url(),
+        "listing": listing,
+        "previous_url": api.url(page=current - 1) if current > 1 else "",
+        "next_url": api.url(page=current + 1) if current < listing["pages"] else "",
+        "section_url": api.url(page=current),
     }
 
 
@@ -263,7 +276,7 @@ def issue_context(dashboard, value):
 
 def page_context(request, tab, dashboard, api):
     if tab == "clinical-review":
-        context = review_context(dashboard, api)
+        context = review_context(dashboard, api, request.GET)
         if selected := request.GET.get("case"):
             context.update(case_context(api, selected))
         return context
@@ -335,7 +348,10 @@ def action(request, tab, dashboard, api):
         permission(dashboard, "review")
         selected = identifier(posted.get("analyte_id"))
         if name == "case-preview":
-            return {**review_context(dashboard, api), **case_context(api, selected)}
+            return {
+                **review_context(dashboard, api, request.GET),
+                **case_context(api, selected),
+            }
         if name == "case-decision":
             api(
                 "standalone-clinical-decision",
@@ -347,7 +363,15 @@ def action(request, tab, dashboard, api):
                     "preview": posted.get("preview", ""),
                 },
             )
-            return api.redirect("Clinical review decision recorded.")
+            message = "Clinical review decision recorded."
+            sample = review_context(dashboard, api, request.GET)
+            if sample.get("cases"):
+                return api.redirect(
+                    message,
+                    sample=request.GET["sample"],
+                    machine=request.GET["machine"],
+                )
+            return api.redirect(message)
         raise ConsoleError(400, "Unknown clinical review action.")
     if name == "filter-work":
         return work_context(

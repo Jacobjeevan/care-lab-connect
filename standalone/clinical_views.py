@@ -1,6 +1,9 @@
 """Facility-local operator actions. Clinical authority is fetched through stock CARE."""
 
+from django.contrib.postgres.aggregates import ArrayAgg
+from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Count, F, Max
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -221,24 +224,76 @@ def associate(request, facility_id, kind):
     return Response({"status": "approved"}, status=201)
 
 
+def case_row(r):
+    return {
+        "id": str(r.pk),
+        "receipt_id": str(r.receipt_id),
+        "code": r.code,
+        "reason": r.reason,
+        "device_id": str(r.run.device_id),
+        "accession": r.run.accession,
+        "received_at": r.receipt.received_at,
+    }
+
+
+def held(facility):
+    return rows(facility).filter(disposition="review").select_related("run", "receipt")
+
+
 @api_view(["GET"])
 def cases(request, facility_id):
     f = operator_scope(request, facility_id, "review")
     return Response(
+        [case_row(r) for r in held(f).order_by("-receipt__received_at", "id")[:200]]
+    )
+
+
+@api_view(["GET"])
+def samples(request, facility_id):
+    f = operator_scope(request, facility_id, "review")
+    grouped = (
+        rows(f)
+        .filter(disposition="review")
+        .values(accession=F("run__accession"), device=F("run__device_id"))
+        .annotate(
+            held=Count("id"),
+            reasons=ArrayAgg("reason", distinct=True, order_by="reason"),
+            received_at=Max("receipt__received_at"),
+        )
+        .order_by("-received_at", "accession", "device")
+    )
+    page = Paginator(grouped, 25).get_page(request.query_params.get("page"))
+    return Response(
+        {
+            "count": page.paginator.count,
+            "page": page.number,
+            "pages": page.paginator.num_pages,
+            "results": [
+                {
+                    "accession": s["accession"],
+                    "device_id": str(s["device"]),
+                    "held": s["held"],
+                    "reasons": s["reasons"],
+                    "received_at": s["received_at"],
+                }
+                for s in page
+            ],
+        }
+    )
+
+
+@api_view(["GET"])
+def sample(request, facility_id, device_id):
+    f = operator_scope(request, facility_id, "review")
+    accession = serializers.CharField(
+        max_length=255, trim_whitespace=False
+    ).run_validation(request.query_params.get("accession"))
+    return Response(
         [
-            {
-                "id": str(r.pk),
-                "receipt_id": str(r.receipt_id),
-                "code": r.code,
-                "reason": r.reason,
-                "device_id": str(r.run.device_id),
-                "accession": r.run.accession,
-                "received_at": r.receipt.received_at,
-            }
-            for r in rows(f)
-            .filter(disposition="review")
-            .select_related("run", "receipt")
-            .order_by("-receipt__received_at", "id")[:200]
+            case_row(r)
+            for r in held(f)
+            .filter(run__device_id=device_id, run__accession=accession)
+            .order_by("code", "-receipt__received_at", "id")
         ]
     )
 
