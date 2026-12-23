@@ -222,6 +222,9 @@ def catalogs():
             "device_id": UUID_FIELD,
             "accession": STRING,
             "received_at": time,
+            "value": STRING,
+            "unit": STRING,
+            "original_value": {"type": "object", "nullable": True},
         }
     )
     sample = obj(
@@ -267,7 +270,7 @@ def catalogs():
         (
             "clinical/samples/{device_id}/",
             "standalone-clinical-sample",
-            "List one sample's held results from this analyzer.",
+            "List one sample's held results from this analyzer, grouped by reason.",
             {"type": "array", "items": held},
         ),
         (

@@ -4795,6 +4795,10 @@
                         "format": "uuid",
                         "type": "string"
                       },
+                      "original_value": {
+                        "nullable": true,
+                        "type": "object"
+                      },
                       "reason": {
                         "type": "string"
                       },
@@ -4805,6 +4809,12 @@
                       "received_at": {
                         "format": "date-time",
                         "type": "string"
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -4814,7 +4824,10 @@
                       "reason",
                       "device_id",
                       "accession",
-                      "received_at"
+                      "received_at",
+                      "value",
+                      "unit",
+                      "original_value"
                     ],
                     "type": "object"
                   },
@@ -4882,7 +4895,7 @@
             "OperatorSession": []
           }
         ],
-        "summary": "List one sample's held results from this analyzer.",
+        "summary": "List one sample's held results from this analyzer, grouped by reason.",
         "tags": [
           "Clinical review"
         ],

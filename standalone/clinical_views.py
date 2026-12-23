@@ -290,10 +290,15 @@ def sample(request, facility_id, device_id):
     ).run_validation(request.query_params.get("accession"))
     return Response(
         [
-            case_row(r)
+            {
+                **case_row(r),
+                "value": r.source.get("raw_value") or str(r.source.get("value") or ""),
+                "unit": r.source.get("unit") or "",
+                "original_value": r.original_value,
+            }
             for r in held(f)
             .filter(run__device_id=device_id, run__accession=accession)
-            .order_by("code", "-receipt__received_at", "id")
+            .order_by("reason", "code", "-receipt__received_at", "id")
         ]
     )
 

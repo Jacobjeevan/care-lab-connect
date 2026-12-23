@@ -28,6 +28,7 @@ class Inputs(HTMLParser):
     def __init__(self, content):
         super().__init__()
         self.values = {}
+        self.lists = {}
         self.links = []
         self.feed(content.decode())
 
@@ -35,6 +36,7 @@ class Inputs(HTMLParser):
         attrs = dict(attributes)
         if tag == "input" and attrs.get("name"):
             self.values[attrs["name"]] = attrs.get("value")
+            self.lists.setdefault(attrs["name"], []).append(attrs.get("value"))
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
 
@@ -297,6 +299,65 @@ class ClinicalConsoleTests(TestCase):
         self.assertTrue(paged.endswith("&page=2"))
         back = Inputs(self.browser.get(paged).content).links
         self.assertIn(self.review + "&page=2", [u.replace("&amp;", "&") for u in back])
+
+    def test_batch_decision_for_selected_tests_leaves_the_rest_held(self):
+        self.dev.paused = True
+        self.dev.save(update_fields=["paused"])
+        unmapped = "No single current order matches this result."
+        pdw, mpv, hgb = (self.analyte("review") for _ in range(3))
+        for row, code in ((pdw, "PDW"), (mpv, "MPV")):
+            SourceAnalyte.objects.filter(pk=row.pk).update(code=code, reason=unmapped)
+        SourceAnalyte.objects.filter(pk=hgb.pk).update(code="HGB")
+        detail = self.review + f"&sample=SAMPLE-PRIVATE-42&machine={self.dev.pk}&page=1"
+        page = self.browser.get(detail)
+        self.assertContains(page, "Select all with this reason<span", count=2)
+        self.assertContains(page, "5.20 10*3/uL", count=3)
+        self.assertContains(page, "4.11 10*3/uL", count=3)
+        self.assertNotContains(page, " checked")
+        select = next(u for u in Inputs(page.content).links if "select=" in u)
+        ticked = self.browser.get(select.replace("&amp;", "&"))
+        self.assertContains(ticked, " checked", count=2)
+
+        self.assertEqual(self.post(detail, "batch-preview").status_code, 400)
+        preview = self.browser.post(
+            detail,
+            {
+                "csrfmiddlewaretoken": self.csrf,
+                "action": "batch-preview",
+                "selected": [pdw.pk, mpv.pk],
+            },
+        )
+        self.assertContains(preview, "Decision for 2 selected tests")
+        self.assertNotContains(preview, 'value="reprocess"')
+        hidden = Inputs(preview.content).lists
+        self.assertEqual(hidden["analyte_id"][:2], [str(pdw.pk), str(mpv.pk)])
+        self.assertEqual(len(hidden["preview"]), 2)
+        body = {
+            "csrfmiddlewaretoken": self.csrf,
+            "action": "batch-decision",
+            "analyte_id": hidden["analyte_id"][:2],
+            "preview": hidden["preview"],
+            "note": "Platelet indices are not ordered in CARE here.",
+        }
+        self.assertEqual(
+            self.browser.post(detail, {**body, "decision": "reprocess"}).status_code,
+            400,
+        )
+        SourceAnalyte.objects.filter(pk=mpv.pk).update(reason="Changed meanwhile.")
+        done = self.browser.post(detail, {**body, "decision": "dismiss"}, follow=True)
+        self.assertEqual(done.redirect_chain[-1][0], detail)
+        self.assertContains(
+            done,
+            "1 result dismissed. Changed since the preview, so preview again: MPV.",
+        )
+        dispositions = dict(
+            SourceAnalyte.objects.filter(pk__in=[pdw.pk, mpv.pk, hgb.pk]).values_list(
+                "code", "disposition"
+            )
+        )
+        self.assertEqual(
+            dispositions, {"PDW": "dismissed", "MPV": "review", "HGB": "review"}
+        )
 
     def test_resolve_unknown_requires_bench_outcome_then_separate_rerun(self):
         self.work.status = "unknown"
