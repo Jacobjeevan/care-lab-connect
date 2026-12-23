@@ -985,6 +985,7 @@ ACCESS = {
     "test-copy": "review",
     "locations": "read",
     "order-locations": "manage",
+    "ignore": "approve",
 }
 
 
@@ -1195,6 +1196,22 @@ def operator(request, facility_id, action, pk=None, profile=None):
         return Response(activate(device, request))
     if action == "connection":
         return Response(edit_connection(facility, device, request))
+    if action == "ignore":
+        codes = sorted(set(validated(inputs.IgnoreInput, request)["codes"]))
+        known = {a["code"] for a in get_profile(device.profile)["assays"]}
+        if not set(codes) <= known:
+            raise ValidationError({"codes": ["Choose tests this analyzer sends."]})
+        device.ignored_codes = codes
+        device.save(update_fields=["ignored_codes"])
+        services.audit(
+            device.gateway,
+            "ignored_codes_changed",
+            device.id,
+            device=device,
+            actor=request.user,
+            codes=codes,
+        )
+        return Response({"ignored_codes": codes})
     data = validated(inputs.PauseInput, request)
     device.paused = data["paused"]
     device.save(update_fields=["paused"])

@@ -619,3 +619,21 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             self.assertEqual(retry_unknown_tube(receipt.pk), "review")
         receipt.refresh_from_db()
         self.assertNotIn("tube_retries", receipt.metadata)
+
+    def test_ignored_unmapped_test_is_kept_as_an_analyzer_record(self):
+        url = self.base + f"devices/{self.device.pk}/ignore/"
+        self.assertEqual(
+            self.client.post(url, {"codes": ["NOT-SENT"]}, format="json").status_code,
+            400,
+        )
+        response = self.client.post(url, {"codes": ["MCV", "WBC"]}, format="json")
+        self.assertEqual(response.data, {"ignored_codes": ["MCV", "WBC"]})
+        status, receipt = self.receive([("WBC", "10.7", "10*9/L"), ("MCV", "88", "fL")])
+        self.assertEqual(status, "processed")
+        rows = dict(
+            SourceAnalyte.objects.filter(receipt=receipt).values_list(
+                "code", "disposition"
+            )
+        )
+        # A mapped test is never ignored.
+        self.assertEqual(rows, {"WBC": "posted", "MCV": "not_ordered"})

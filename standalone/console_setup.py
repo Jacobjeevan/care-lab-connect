@@ -11,7 +11,7 @@ from labconnect.protocol import get_profile
 
 from .activity_config import MANUAL, row_key
 from .console import ConsoleError
-from .models import Mapping
+from .models import Device, Mapping
 from .operators import operator_identifier, tenant
 from .templatetags.console_display import timestamp
 
@@ -104,6 +104,17 @@ def _machine_page(dashboard, api, machine, query="", selected=None, catalog=True
     context = {"machine": machine, "activity_query": query}
     if not machine:
         return context
+    device = Device.objects.get(pk=machine["id"])
+    mapped = set(
+        Mapping.objects.filter(device=device, direction="result").values_list(
+            "source_code", flat=True
+        )
+    )
+    context["analyzer_tests"] = [
+        {"code": a["code"], "ignored": a["code"] in device.ignored_codes}
+        for a in get_profile(device.profile)["assays"]
+        if a["code"] not in mapped
+    ]
     state = machine["automation"]["state"]
     context.update(
         state_name=STATES[state],
@@ -535,10 +546,28 @@ def _facility_action(request, dashboard, api):
     op = post.get("action")
     _require(
         dashboard,
-        {"inspect-receipt": "review", "test-copy": "review", "activate": "approve"}.get(
-            op, "manage"
-        ),
+        {
+            "inspect-receipt": "review",
+            "test-copy": "review",
+            "activate": "approve",
+            "save-ignored": "approve",
+        }.get(op, "manage"),
     )
+    if op == "save-ignored":
+        machine = _find(
+            dashboard["devices"],
+            post.get("machine"),
+            "Choose a machine at this facility.",
+        )
+        api(
+            "lc-ignore",
+            method="POST",
+            pk=machine["id"],
+            data={"codes": post.getlist("ignore")},
+        )
+        return api.redirect(
+            "Ignored analyzer tests saved.", machine=machine["id"], step=3
+        )
     if op == "enroll":
         issue = api("lc-enroll", method="POST", data={"name": post.get("name", "")})
         return {"issued": issue}
