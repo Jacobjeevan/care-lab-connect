@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .clinical import process_receipt, reconcile_page
+from .clinical_results import retry_unknown_tube
 from .models import Device, Issue, Receipt
 
 
@@ -65,6 +66,17 @@ def reconcile():
                         "detail": f"Processing pending ({type(exc).__name__}). Check CARE connectivity and the local worker."
                     },
                 )
+        due = Receipt.objects.filter(
+            device=device,
+            status="review",
+            metadata__has_key="tube_retries",
+            metadata__retry_at__lte=timezone.now().isoformat(),
+        ).order_by("received_at", "pk")
+        for pk in list(due.values_list("pk", flat=True)[:12]):
+            try:
+                retry_unknown_tube(pk)
+            except Exception:
+                pass  # The receipt is pending again; the normal pending retry takes over.
         try:
             reconcile_page(device, discovery_cache)
             Issue.objects.filter(
