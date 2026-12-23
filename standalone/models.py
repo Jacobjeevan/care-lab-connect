@@ -63,6 +63,7 @@ class Device(Record):
     paused = models.BooleanField(default=False)
     commissioning = models.JSONField(default=dict)
     telemetry = models.JSONField(default=dict)
+    ignored_codes = models.JSONField(default=list)
     clinical_user = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT
     )

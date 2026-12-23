@@ -102,6 +102,13 @@ TUBE_RETRY_WINDOW = timedelta(hours=24)
 
 def _match(row, parsed, allow_new):
     dev = row.run.device
+    if (
+        row.code in dev.ignored_codes
+        and not Mapping.objects.filter(
+            device=dev, direction="result", source_code=row.code
+        ).exists()
+    ):
+        raise NotOrdered("Ignored in Facility setup. Kept as an analyzer record only.")
     care = scoped(dev.gateway.facility_id)
     pairs = tubes_for(dev, row.run.accession)
     if not pairs:

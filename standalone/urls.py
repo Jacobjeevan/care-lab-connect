@@ -28,7 +28,7 @@ for action in [
     )
 for resource, actions in {
     "gateways": ["rotate", "revoke"],
-    "devices": ["commission", "activate", "pause", "connection"],
+    "devices": ["commission", "activate", "pause", "connection", "ignore"],
     "assignments": ["send", "rerun"],
     "exceptions": ["resolve"],
     "receipts": ["raw", "test-copy"],

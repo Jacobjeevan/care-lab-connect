@@ -444,6 +444,16 @@ def activity_paths():
             {"locations": [UUID], "encounters": []},
         ),
         (
+            "devices/{pk}/ignore/",
+            "post",
+            "lc-ignore",
+            "Set the analyzer tests kept as analyzer records instead of being held for review.",
+            "IgnoreInput",
+            {"codes": ["GRAN", "MCV"]},
+            obj({"ignored_codes": array(STRING)}),
+            {"ignored_codes": ["GRAN", "MCV"]},
+        ),
+        (
             "devices/{pk}/connection/",
             "post",
             "lc-connection",

@@ -16,4 +16,14 @@
     <div><button class="btn" name="action" value="review-requirements">Next: match tests</button></div>
   </form>
 {% endif %}
+{% if not plan and analyzer_tests and permissions.approve and not revoked %}
+  <form method="post" class="stack" aria-label="Analyzer tests to ignore">
+    {% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
+    <fieldset class="stack"><legend>Analyzer tests not matched to CARE</legend>
+      <p class="muted">The analyzer sends these, but no CARE test uses them. Tick the ones CARE never needs: they are kept as analyzer records instead of waiting in Clinical review.</p>
+      {% for t in analyzer_tests %}<label><input type="checkbox" name="ignore" value="{{ t.code }}"{% if t.ignored %} checked{% endif %}> Ignore <strong>{{ t.code }}</strong></label>{% endfor %}
+    </fieldset>
+    <div><button class="btn btn-secondary" name="action" value="save-ignored">Save ignored tests</button></div>
+  </form>
+{% endif %}
 {% if not plan and machine.activities %}<div><a class="btn btn-secondary" href="{{ next_url }}">Keep the saved tests and continue</a></div>{% endif %}

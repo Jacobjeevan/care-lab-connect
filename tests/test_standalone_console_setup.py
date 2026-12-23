@@ -254,6 +254,14 @@ class ComponentSetupFormTests(SetupActivities, APITestCase):
         self.assertEqual(
             Mapping.objects.filter(definition_id=diff["id"]).count(), len(self.PARTS)
         )
+        page = browser.get(self.url)
+        self.assertContains(page, 'name="ignore" value="MCV"')
+        self.assertNotContains(page, 'name="ignore" value="WBC"')
+        ignored = post(action="save-ignored", ignore=["MCV", "HCT"])
+        self.assertEqual(ignored.status_code, 303)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.ignored_codes, ["HCT", "MCV"])
+        self.assertContains(browser.get(self.url), 'name="ignore" value="MCV" checked')
 
 
 @override_settings(

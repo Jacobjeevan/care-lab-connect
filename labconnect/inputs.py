@@ -277,6 +277,12 @@ class PauseInput(Input):
     paused = s.BooleanField()
 
 
+class IgnoreInput(Input):
+    codes = s.ListField(
+        child=s.CharField(max_length=80), allow_empty=True, max_length=200
+    )
+
+
 class MappingInput(EdgeDevice):
     expected_version = s.IntegerField(min_value=0, required=False)
     direction = s.ChoiceField(["order", "result"])
