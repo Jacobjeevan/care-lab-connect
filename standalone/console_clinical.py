@@ -1,5 +1,6 @@
 """Clinical console forms reuse the same facility-scoped API operations as the gateway console."""
 
+from itertools import groupby
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -30,6 +31,8 @@ SOURCE_STATUS = {
     "F": "Final from analyzer (F)",
     "C": "Correction (C)",
 }
+BATCH = {"dismiss": "dismissed", "document_amendment": "documented as amendments"}
+BATCH_LIMIT = 50
 REPEATABLE = {"completed", "reconciled", "rejected"}
 UNCERTAIN = {"unknown", "reconciliation", "rejected"}
 
@@ -154,23 +157,121 @@ def work_context(dashboard, api, *, search="", instrument=""):
     }
 
 
-def review_context(dashboard, api):
+def review_context(dashboard, api, params):
     permission(dashboard, "review")
     names = bench_names(dashboard)
-    cases = api("standalone-clinical-cases")
-    samples = {}
-    for row in cases:
-        instrument = names.get(str(row["device_id"]), "Analyzer unavailable")
-        sample = samples.setdefault(
-            (row["accession"], instrument),
-            {"accession": row["accession"], "instrument": instrument, "rows": []},
+    accession, machine = params.get("sample"), params.get("machine")
+    page = params.get("page", "")
+    page = int(page) if page.isdigit() else 1
+    if accession and machine:
+        machine = identifier(machine)
+        cases = api(
+            "standalone-clinical-sample",
+            device_id=machine,
+            query={"accession": accession},
         )
-        sample["rows"].append({**row, "instrument": instrument})
+        here = {"sample": accession, "machine": machine, "page": page}
+        return {
+            "sample": {
+                "accession": accession,
+                "instrument": names.get(machine, "Analyzer unavailable"),
+            },
+            "cases": cases,
+            "reasons": [
+                {
+                    "reason": reason,
+                    "rows": list(group),
+                    "select_url": api.url(**here, select=reason) + "#sample-tests",
+                }
+                for reason, group in groupby(cases, key=lambda r: r["reason"])
+            ],
+            "select": params.get("select", ""),
+            "list_url": api.url(page=page),
+            "section_url": api.url(**here),
+        }
+    listing = api("standalone-clinical-samples", query={"page": page})
+    current = listing["page"]
+    for s in listing["results"]:
+        s["instrument"] = names.get(s["device_id"], "Analyzer unavailable")
+        s["url"] = api.url(sample=s["accession"], machine=s["device_id"], page=current)
     return {
-        "cases": cases,
-        "samples": list(samples.values()),
-        "section_url": api.url(),
+        "listing": listing,
+        "previous_url": api.url(page=current - 1) if current > 1 else "",
+        "next_url": api.url(page=current + 1) if current < listing["pages"] else "",
+        "section_url": api.url(page=current),
     }
+
+
+def review_redirect(dashboard, api, params, message):
+    page = params.get("page", 1)
+    if review_context(dashboard, api, params).get("cases"):
+        return api.redirect(
+            message, sample=params["sample"], machine=params["machine"], page=page
+        )
+    return api.redirect(message, page=page)
+
+
+def batch_ids(values):
+    ids = list(dict.fromkeys(identifier(v) for v in values))
+    if not ids:
+        raise ConsoleError(400, "Tick at least one test.")
+    if len(ids) > BATCH_LIMIT:
+        raise ConsoleError(400, f"Tick {BATCH_LIMIT} tests or fewer at a time.")
+    return ids
+
+
+def batch_context(api, values):
+    cases = [case_context(api, i)["case"] for i in batch_ids(values)]
+    batch = [c for c in cases if c["disposition"] == "review"]
+    if not batch:
+        raise ConsoleError(409, "Decisions for these results were already recorded.")
+    return {"batch": batch}
+
+
+def batch_decision(dashboard, api, params, posted):
+    decision = posted.get("decision", "")
+    if decision not in BATCH:
+        raise ConsoleError(
+            400, "Choose to dismiss or to document the laboratory amendment."
+        )
+    ids = batch_ids(posted.getlist("analyte_id"))
+    digests = posted.getlist("preview")
+    if len(digests) != len(ids):
+        raise ConsoleError(400, "Preview the selected tests again.")
+    codes = {
+        str(pk): code
+        for pk, code in clinical_rows(settings.LABCONNECT_FACILITY_ID)
+        .filter(pk__in=ids)
+        .values_list("pk", "code")
+    }
+    done, changed, stopped = 0, [], ""
+    for analyte, digest in zip(ids, digests):
+        try:
+            api(
+                "standalone-clinical-decision",
+                method="POST",
+                analyte_id=analyte,
+                data={
+                    "action": decision,
+                    "note": posted.get("note", ""),
+                    "preview": digest,
+                },
+            )
+            done += 1
+        except ConsoleError as exc:
+            if exc.status == 409:
+                changed.append(codes.get(analyte, "a test"))
+            elif not done:
+                raise
+            else:
+                stopped = f" Stopped before the rest: {exc.detail}"
+                break
+    message = f"{done} {'result' if done == 1 else 'results'} {BATCH[decision]}."
+    if changed:
+        message += (
+            f" Changed since the preview, so preview again: {', '.join(changed)}."
+        )
+    return review_redirect(dashboard, api, params, message + stopped)
 
 
 def case_context(api, candidate):
@@ -263,7 +364,7 @@ def issue_context(dashboard, value):
 
 def page_context(request, tab, dashboard, api):
     if tab == "clinical-review":
-        context = review_context(dashboard, api)
+        context = review_context(dashboard, api, request.GET)
         if selected := request.GET.get("case"):
             context.update(case_context(api, selected))
         return context
@@ -333,21 +434,32 @@ def action(request, tab, dashboard, api):
     name = posted.get("action", "")
     if tab == "clinical-review":
         permission(dashboard, "review")
-        selected = identifier(posted.get("analyte_id"))
         if name == "case-preview":
-            return {**review_context(dashboard, api), **case_context(api, selected)}
+            return {
+                **review_context(dashboard, api, request.GET),
+                **case_context(api, posted.get("analyte_id")),
+            }
         if name == "case-decision":
             api(
                 "standalone-clinical-decision",
                 method="POST",
-                analyte_id=selected,
+                analyte_id=identifier(posted.get("analyte_id")),
                 data={
                     "action": posted.get("decision", ""),
                     "note": posted.get("note", ""),
                     "preview": posted.get("preview", ""),
                 },
             )
-            return api.redirect("Clinical review decision recorded.")
+            return review_redirect(
+                dashboard, api, request.GET, "Clinical review decision recorded."
+            )
+        if name == "batch-preview":
+            return {
+                **review_context(dashboard, api, request.GET),
+                **batch_context(api, posted.getlist("selected")),
+            }
+        if name == "batch-decision":
+            return batch_decision(dashboard, api, request.GET, posted)
         raise ConsoleError(400, "Unknown clinical review action.")
     if name == "filter-work":
         return work_context(

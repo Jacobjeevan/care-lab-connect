@@ -14,5 +14,7 @@ urlpatterns = [
     path("panels/<slug:slug>/", v.panel, name="standalone-clinical-panel"),
     path("cases/", v.cases, name="standalone-clinical-cases"),
     path("cases/<uuid:analyte_id>/", v.decision, name="standalone-clinical-decision"),
+    path("samples/", v.samples, name="standalone-clinical-samples"),
+    path("samples/<uuid:device_id>/", v.sample, name="standalone-clinical-sample"),
     path("provenance/", v.provenance, name="standalone-clinical-provenance"),
 ]

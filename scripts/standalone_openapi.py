@@ -28,6 +28,8 @@ CLINICAL_ROLES = {
     "tube-links": "approve",
     "routes": "approve",
     "cases": "review",
+    "samples": "review",
+    "samples/{device_id}": "review",
     "decision": "review",
     "provenance": "read",
     "tube": "read",
@@ -210,6 +212,31 @@ def catalogs():
         }
     )
     requirement = obj({"id": UUID_FIELD, "title": STRING})
+    time = {**STRING, "format": "date-time"}
+    held = obj(
+        {
+            "id": UUID_FIELD,
+            "receipt_id": UUID_FIELD,
+            "code": STRING,
+            "reason": STRING,
+            "device_id": UUID_FIELD,
+            "accession": STRING,
+            "received_at": time,
+            "value": STRING,
+            "unit": STRING,
+            "original_value": {"type": "object", "nullable": True},
+        }
+    )
+    sample = obj(
+        {
+            "accession": STRING,
+            "device_id": UUID_FIELD,
+            "held": {"type": "integer", "minimum": 1},
+            "reasons": {"type": "array", "items": STRING},
+            "received_at": time,
+        }
+    )
+    count = {"type": "integer", "minimum": 0}
 
     def page(item):
         return obj({"results": {"type": "array", "items": item}})
@@ -226,6 +253,25 @@ def catalogs():
             "standalone-clinical-orders",
             "List active stock CARE orders for this encounter.",
             page(order),
+        ),
+        (
+            "clinical/samples/",
+            "standalone-clinical-samples",
+            "List samples with held results, newest first, 25 per page.",
+            obj(
+                {
+                    "count": count,
+                    "page": {"type": "integer", "minimum": 1},
+                    "pages": {"type": "integer", "minimum": 1},
+                    "results": {"type": "array", "items": sample},
+                }
+            ),
+        ),
+        (
+            "clinical/samples/{device_id}/",
+            "standalone-clinical-sample",
+            "List one sample's held results from this analyzer, grouped by reason.",
+            {"type": "array", "items": held},
         ),
         (
             "clinical/orders/{order_id}/",
@@ -262,6 +308,19 @@ def catalogs():
         if route == "definitions/":
             parameters.append(
                 {"in": "query", "name": "title", "schema": {**STRING, "maxLength": 160}}
+            )
+        if route == "clinical/samples/":
+            parameters.append(
+                {"in": "query", "name": "page", "schema": {"type": "integer"}}
+            )
+        if route == "clinical/samples/{device_id}/":
+            parameters.append(
+                {
+                    "in": "query",
+                    "name": "accession",
+                    "required": True,
+                    "schema": {**STRING, "maxLength": 255},
+                }
             )
         if route == "clinical/orders/":
             parameters.append(

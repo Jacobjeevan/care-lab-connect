@@ -4589,6 +4589,319 @@
         "x-operator-role": "approve"
       }
     },
+    "/api/labconnect/v1/facilities/{facility_id}/clinical/samples/": {
+      "get": {
+        "operationId": "standalone-clinical-samples",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "page": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "pages": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "results": {
+                      "items": {
+                        "properties": {
+                          "accession": {
+                            "type": "string"
+                          },
+                          "device_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "held": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "reasons": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "received_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accession",
+                          "device_id",
+                          "held",
+                          "reasons",
+                          "received_at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "page",
+                    "pages",
+                    "results"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Facility catalog results."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "summary": "List samples with held results, newest first, 25 per page.",
+        "tags": [
+          "Clinical review"
+        ],
+        "x-operator-role": "review"
+      }
+    },
+    "/api/labconnect/v1/facilities/{facility_id}/clinical/samples/{device_id}/": {
+      "get": {
+        "operationId": "standalone-clinical-sample",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "accession",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "accession": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "device_id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "original_value": {
+                        "nullable": true,
+                        "type": "object"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "receipt_id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "received_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "receipt_id",
+                      "code",
+                      "reason",
+                      "device_id",
+                      "accession",
+                      "received_at",
+                      "value",
+                      "unit",
+                      "original_value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Facility catalog results."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Invalid request."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Local session, facility grant or CSRF check failed."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local session, facility grant or CSRF check failed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "No matching scoped resource."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No matching scoped resource."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "CARE could not confirm the current clinical state."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "CARE could not confirm the current clinical state."
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "summary": "List one sample's held results from this analyzer, grouped by reason.",
+        "tags": [
+          "Clinical review"
+        ],
+        "x-operator-role": "review"
+      }
+    },
     "/api/labconnect/v1/facilities/{facility_id}/clinical/tube-links/": {
       "post": {
         "operationId": "approve-tube-links",
