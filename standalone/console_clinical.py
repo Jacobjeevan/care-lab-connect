@@ -158,6 +158,8 @@ def review_context(dashboard, api, params):
     permission(dashboard, "review")
     names = bench_names(dashboard)
     accession, machine = params.get("sample"), params.get("machine")
+    page = params.get("page", "")
+    page = int(page) if page.isdigit() else 1
     if accession and machine:
         machine = identifier(machine)
         return {
@@ -170,14 +172,14 @@ def review_context(dashboard, api, params):
                 device_id=machine,
                 query={"accession": accession},
             ),
-            "list_url": api.url(),
-            "section_url": api.url(sample=accession, machine=machine),
+            "list_url": api.url(page=page),
+            "section_url": api.url(sample=accession, machine=machine, page=page),
         }
-    listing = api("standalone-clinical-samples", query={"page": params.get("page", 1)})
+    listing = api("standalone-clinical-samples", query={"page": page})
+    current = listing["page"]
     for s in listing["results"]:
         s["instrument"] = names.get(s["device_id"], "Analyzer unavailable")
-        s["url"] = api.url(sample=s["accession"], machine=s["device_id"])
-    current = listing["page"]
+        s["url"] = api.url(sample=s["accession"], machine=s["device_id"], page=current)
     return {
         "listing": listing,
         "previous_url": api.url(page=current - 1) if current > 1 else "",
@@ -370,8 +372,9 @@ def action(request, tab, dashboard, api):
                     message,
                     sample=request.GET["sample"],
                     machine=request.GET["machine"],
+                    page=request.GET.get("page", 1),
                 )
-            return api.redirect(message)
+            return api.redirect(message, page=request.GET.get("page", 1))
         raise ConsoleError(400, "Unknown clinical review action.")
     if name == "filter-work":
         return work_context(

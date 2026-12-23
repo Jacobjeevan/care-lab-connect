@@ -258,7 +258,7 @@ class ClinicalConsoleTests(TestCase):
             listing, "Check platelet clumps.; Review synthetic correction."
         )
         self.assertNotContains(listing, "Preview result")
-        detail = self.review + f"&sample=SAMPLE-PRIVATE-42&machine={self.dev.pk}"
+        detail = self.review + f"&sample=SAMPLE-PRIVATE-42&machine={self.dev.pk}&page=1"
         self.assertIn(
             detail, [u.replace("&amp;", "&") for u in Inputs(listing.content).links]
         )
@@ -279,7 +279,7 @@ class ClinicalConsoleTests(TestCase):
             )
 
         self.assertEqual(decide(first)["Location"], detail)
-        self.assertEqual(decide(second)["Location"], self.review)
+        self.assertEqual(decide(second)["Location"], self.review + "&page=1")
 
         for n in range(27):
             self.analyte("review", accession=f"PAGED-{n:02}")
@@ -292,6 +292,11 @@ class ClinicalConsoleTests(TestCase):
         self.assertContains(two, "PAGED-00<")
         self.assertContains(two, "Previous page")
         self.assertNotContains(two, "Next page")
+        links = [u.replace("&amp;", "&") for u in Inputs(two.content).links]
+        paged = next(u for u in links if "sample=PAGED-00" in u)
+        self.assertTrue(paged.endswith("&page=2"))
+        back = Inputs(self.browser.get(paged).content).links
+        self.assertIn(self.review + "&page=2", [u.replace("&amp;", "&") for u in back])
 
     def test_resolve_unknown_requires_bench_outcome_then_separate_rerun(self):
         self.work.status = "unknown"
