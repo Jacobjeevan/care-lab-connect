@@ -163,6 +163,8 @@ def review_context(dashboard, api, params):
     accession, machine = params.get("sample"), params.get("machine")
     page = params.get("page", "")
     page = int(page) if page.isdigit() else 1
+    search = params.get("q", "")[:255]
+    found = {"q": search} if search else {}
     if accession and machine:
         machine = identifier(machine)
         cases = api(
@@ -170,7 +172,7 @@ def review_context(dashboard, api, params):
             device_id=machine,
             query={"accession": accession},
         )
-        here = {"sample": accession, "machine": machine, "page": page}
+        here = {"sample": accession, "machine": machine, "page": page, **found}
         return {
             "sample": {
                 "accession": accession,
@@ -186,29 +188,34 @@ def review_context(dashboard, api, params):
                 for reason, group in groupby(cases, key=lambda r: r["reason"])
             ],
             "select": params.get("select", ""),
-            "list_url": api.url(page=page),
+            "list_url": api.url(page=page, **found),
             "section_url": api.url(**here),
         }
-    listing = api("standalone-clinical-samples", query={"page": page})
+    listing = api("standalone-clinical-samples", query={"page": page, "q": search})
     current = listing["page"]
     for s in listing["results"]:
         s["instrument"] = names.get(s["device_id"], "Analyzer unavailable")
-        s["url"] = api.url(sample=s["accession"], machine=s["device_id"], page=current)
+        s["url"] = api.url(
+            sample=s["accession"], machine=s["device_id"], page=current, **found
+        )
     return {
         "listing": listing,
-        "previous_url": api.url(page=current - 1) if current > 1 else "",
-        "next_url": api.url(page=current + 1) if current < listing["pages"] else "",
-        "section_url": api.url(page=current),
+        "previous_url": api.url(page=current - 1, **found) if current > 1 else "",
+        "next_url": api.url(page=current + 1, **found)
+        if current < listing["pages"]
+        else "",
+        "search": search,
+        "section_url": api.url(page=current, **found),
     }
 
 
 def review_redirect(dashboard, api, params, message):
-    page = params.get("page", 1)
+    back = {"page": params.get("page", 1)}
+    if params.get("q"):
+        back["q"] = params["q"][:255]
     if review_context(dashboard, api, params).get("cases"):
-        return api.redirect(
-            message, sample=params["sample"], machine=params["machine"], page=page
-        )
-    return api.redirect(message, page=page)
+        back = {"sample": params["sample"], "machine": params["machine"], **back}
+    return api.redirect(message, **back)
 
 
 def batch_ids(values):

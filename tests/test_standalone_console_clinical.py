@@ -256,9 +256,19 @@ class ClinicalConsoleTests(TestCase):
         listing = self.browser.get(self.review)
         self.assertContains(listing, "Review tests<span", count=1)
         self.assertContains(listing, "<td>2</td>", html=False)
-        self.assertContains(
-            listing, "Check platelet clumps.; Review synthetic correction."
+        self.assertNotContains(listing, "Check platelet clumps.")
+        for row in (first, second):
+            Issue.objects.create(
+                device=self.dev,
+                receipt=row.receipt,
+                code="clinical_review",
+                detail=row.reason,
+            )
+        overview = self.browser.get(
+            self.review.replace("clinical-review", "bench-overview")
         )
+        self.assertContains(overview, "Results are held for a decision.", count=1)
+        self.assertNotContains(overview, "Check platelet clumps.")
         self.assertNotContains(listing, "Preview result")
         detail = self.review + f"&sample=SAMPLE-PRIVATE-42&machine={self.dev.pk}&page=1"
         self.assertIn(
@@ -293,6 +303,22 @@ class ClinicalConsoleTests(TestCase):
         self.assertContains(two, "Review tests<span", count=2)
         self.assertContains(two, "PAGED-00<")
         self.assertContains(two, "Previous page")
+        found = self.browser.get(self.review + "&q=paged-0")
+        self.assertContains(found, "Review tests<span", count=10)
+        self.assertNotContains(found, "Page 1 of")
+        first_hit = next(
+            u.replace("&amp;", "&")
+            for u in Inputs(found.content).links
+            if "sample=PAGED-0" in u
+        )
+        self.assertIn("&q=paged-0", first_hit)
+        back = Inputs(self.browser.get(first_hit).content).links
+        self.assertIn(
+            self.review + "&page=1&q=paged-0", [u.replace("&amp;", "&") for u in back]
+        )
+        self.assertContains(
+            self.browser.get(self.review + "&q=NOPE"), "No held samples match"
+        )
         self.assertNotContains(two, "Next page")
         links = [u.replace("&amp;", "&") for u in Inputs(two.content).links]
         paged = next(u for u in links if "sample=PAGED-00" in u)

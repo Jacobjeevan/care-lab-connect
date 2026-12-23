@@ -1,6 +1,5 @@
 """Facility-local operator actions. Clinical authority is fetched through stock CARE."""
 
-from django.contrib.postgres.aggregates import ArrayAgg
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, Max
@@ -251,13 +250,15 @@ def cases(request, facility_id):
 @api_view(["GET"])
 def samples(request, facility_id):
     f = operator_scope(request, facility_id, "review")
+    search = serializers.CharField(
+        max_length=255, allow_blank=True, required=False
+    ).run_validation(request.query_params.get("q", ""))
     grouped = (
         rows(f)
-        .filter(disposition="review")
+        .filter(disposition="review", run__accession__icontains=search)
         .values(accession=F("run__accession"), device=F("run__device_id"))
         .annotate(
             held=Count("id"),
-            reasons=ArrayAgg("reason", distinct=True, order_by="reason"),
             received_at=Max("receipt__received_at"),
         )
         .order_by("-received_at", "accession", "device")
@@ -273,7 +274,6 @@ def samples(request, facility_id):
                     "accession": s["accession"],
                     "device_id": str(s["device"]),
                     "held": s["held"],
-                    "reasons": s["reasons"],
                     "received_at": s["received_at"],
                 }
                 for s in page

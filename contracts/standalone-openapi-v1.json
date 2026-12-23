@@ -4608,6 +4608,14 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4642,12 +4650,6 @@
                             "minimum": 1,
                             "type": "integer"
                           },
-                          "reasons": {
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
                           "received_at": {
                             "format": "date-time",
                             "type": "string"
@@ -4657,7 +4659,6 @@
                           "accession",
                           "device_id",
                           "held",
-                          "reasons",
                           "received_at"
                         ],
                         "type": "object"
@@ -4735,7 +4736,7 @@
             "OperatorSession": []
           }
         ],
-        "summary": "List samples with held results, newest first, 25 per page.",
+        "summary": "List samples with held results, newest first, 25 per page. q matches part of the sample ID.",
         "tags": [
           "Clinical review"
         ],

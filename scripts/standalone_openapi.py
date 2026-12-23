@@ -232,7 +232,6 @@ def catalogs():
             "accession": STRING,
             "device_id": UUID_FIELD,
             "held": {"type": "integer", "minimum": 1},
-            "reasons": {"type": "array", "items": STRING},
             "received_at": time,
         }
     )
@@ -257,7 +256,7 @@ def catalogs():
         (
             "clinical/samples/",
             "standalone-clinical-samples",
-            "List samples with held results, newest first, 25 per page.",
+            "List samples with held results, newest first, 25 per page. q matches part of the sample ID.",
             obj(
                 {
                     "count": count,
@@ -310,9 +309,10 @@ def catalogs():
                 {"in": "query", "name": "title", "schema": {**STRING, "maxLength": 160}}
             )
         if route == "clinical/samples/":
-            parameters.append(
-                {"in": "query", "name": "page", "schema": {"type": "integer"}}
-            )
+            parameters += [
+                {"in": "query", "name": "page", "schema": {"type": "integer"}},
+                {"in": "query", "name": "q", "schema": {**STRING, "maxLength": 255}},
+            ]
         if route == "clinical/samples/{device_id}/":
             parameters.append(
                 {

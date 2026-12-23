@@ -21,7 +21,17 @@ def page_context(request, tab, dashboard, api):
     names = {str(d["id"]): d["name"] for d in devices}
     gateways = {str(g["id"]): g for g in dashboard["gateways"]}
     issues = []
+    held = set()
     for issue in dashboard["exceptions"]:
+        if issue["code"] == "clinical_review" and issue["open"]:
+            # Held results are reviewed by sample in Clinical review; one row per analyzer.
+            if issue["device_id"] in held:
+                continue
+            held.add(issue["device_id"])
+            issue = {
+                **issue,
+                "detail": "Results are held for a decision. Review them by sample.",
+            }
         if issue["open"]:
             detail = issue["detail"]
             issues.append(
