@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
@@ -19,8 +20,9 @@ from standalone.clinical_results import (
     _apply,
     _matching_report,
     process_receipt,
+    retry_unknown_tube,
 )
-from standalone.models import Assignment, Device, Receipt
+from standalone.models import Assignment, Device, Issue, Receipt
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -439,8 +441,11 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         }
         remote = self.remote
         remote.facility, remote.username = ACTIVITY_FACILITY, "bridge"
+        self.tube_known = True
         remote.label.side_effect = lambda code: (
-            ("found", (self.order, self.tube)) if code == "1960" else ("missing", None)
+            ("found", (self.order, self.tube))
+            if code == "1960" and self.tube_known
+            else ("absent", None)
         )
         remote.order.side_effect = lambda pk: (
             self.order if str(pk) == self.order["id"] else None
@@ -519,6 +524,7 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             digest=parsed["message_id"],
             captured_at=timezone.now(),
         )
+        self.parsed = parsed
         with patch("standalone.models.parse_result", return_value=parsed):
             return process_receipt(receipt.pk), receipt
 
@@ -572,3 +578,44 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             ),
             {"review"},
         )
+
+    def test_unknown_tube_is_looked_up_again_with_back_off(self):
+        self.tube_known = False
+        status, receipt = self.receive([("WBC", "10.7", "10*9/L")])
+        self.assertEqual(status, "review")
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.metadata["tube_retries"], 1)
+        self.assertGreater(receipt.metadata["retry_at"], timezone.now().isoformat())
+        self.assertTrue(Issue.objects.filter(receipt=receipt, open=True).exists())
+
+        retry = patch(
+            "standalone.models.parse_result",
+            return_value=self.parsed,
+        )
+        with retry:
+            self.assertEqual(retry_unknown_tube(receipt.pk), "review")
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.metadata["tube_retries"], 2)
+        self.assertEqual(Issue.objects.filter(receipt=receipt).count(), 1)
+
+        self.tube_known = True
+        with retry:
+            self.assertEqual(retry_unknown_tube(receipt.pk), "processed")
+        receipt.refresh_from_db()
+        self.assertNotIn("tube_retries", receipt.metadata)
+        self.assertEqual(self.remote.add_observation.call_count, 1)
+        self.assertFalse(Issue.objects.filter(receipt=receipt, open=True).exists())
+
+    def test_unknown_tube_stops_retrying_after_a_day(self):
+        self.tube_known = False
+        _, receipt = self.receive([("WBC", "10.7", "10*9/L")])
+        Receipt.objects.filter(pk=receipt.pk).update(
+            received_at=timezone.now() - timedelta(hours=25)
+        )
+        with patch(
+            "standalone.models.parse_result",
+            return_value=self.parsed,
+        ):
+            self.assertEqual(retry_unknown_tube(receipt.pk), "review")
+        receipt.refresh_from_db()
+        self.assertNotIn("tube_retries", receipt.metadata)
