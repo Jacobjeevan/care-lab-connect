@@ -53,7 +53,7 @@ jobs:
       - name: Check out the previous server build for the unattended upgrade
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: daeb3944ccb547232c8427cbac57d79a4a15fba2
+          ref: 275a196524c016564edd70a1f03d09457f4ee889
           path: previous-server
           persist-credentials: false
       - name: Verify release installation, migration hold and rollback on PostgreSQL
