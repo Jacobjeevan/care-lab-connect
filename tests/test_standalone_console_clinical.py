@@ -194,6 +194,15 @@ class ClinicalConsoleTests(TestCase):
         self.dev.save(update_fields=["paused"])
         held = self.browser.get(self.review)
         self.assertContains(held, "Preview result")
+        self.assertContains(held, "Sample SAMPLE-PRIVATE-42 · Synthetic CBC · 1 held")
+        second = self.analyte("review")
+        SourceAnalyte.objects.filter(pk=second.pk).update(code="PLT")
+        grouped = self.browser.get(self.review)
+        self.assertContains(
+            grouped, "Sample SAMPLE-PRIVATE-42 · Synthetic CBC · 2 held"
+        )
+        self.assertContains(grouped, "Sample SAMPLE-PRIVATE-42", count=1)
+        SourceAnalyte.objects.filter(pk=second.pk).update(disposition="posted")
         preview = self.post(self.review, "case-preview", analyte_id=row.pk)
         self.assertContains(preview, "4.11")
         self.assertContains(preview, "5.20")
