@@ -1,9 +1,9 @@
 import time
 
 from django.core.management.base import BaseCommand
-from django.db import close_old_connections
+from django.db import close_old_connections, connection
 
-from standalone.tasks import reconcile
+from standalone.tasks import WORKER_NAME, reconcile
 
 
 class Command(BaseCommand):
@@ -14,6 +14,8 @@ class Command(BaseCommand):
         parser.add_argument("--interval", type=float, default=3)
 
     def handle(self, *args, **options):
+        connection.close()
+        connection.settings_dict["OPTIONS"]["application_name"] = WORKER_NAME
         while True:
             close_old_connections()
             reconcile()

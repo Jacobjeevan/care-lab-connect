@@ -177,6 +177,18 @@ localhost {
     }
     Write-Host "Gateway service: $((Get-Service CareLabConnect).Status)"
 
+    Step 'Status icon'
+    $tray = Join-Path $Root 'labconnect-tray.exe'
+    Get-Process labconnect-tray -ErrorAction SilentlyContinue | Stop-Process -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $Bundle 'payload\labconnect-agent-windows-amd64.zip'))
+    try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('labconnect-tray.exe'), $tray, $true) } finally { $zip.Dispose() }
+    Unblock-File $tray
+    # Every user who signs in to this PC sees the icon.
+    Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'CARE Lab Connect status' -Value "`"$tray`" -console $Url"
+    Start-Process $tray -ArgumentList '-console', $Url
+    Write-Host 'The status icon by the clock starts at sign-in.'
+
     Step 'Firewall'
     $port = Read-Host 'Port the analyzer connects to [2575]'
     if (-not $port) { $port = '2575' }

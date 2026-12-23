@@ -57,6 +57,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 4. Choose the CARE activities for the machine and approve the mappings.
 5. Keep VPNs off on this PC. They break the analyzer connection.
 
+## Status icon
+
+A coloured dot by the clock (it may be under the **^** arrow) shows whether Lab Connect is running. It starts when anyone signs in. Hover over it for the reason:
+
+- **Green**: the gateway service and the console are running.
+- **Amber**: running, but something needs attention: samples held in Clinical review, CARE could not be reached, or the worker is not running.
+- **Red**: the gateway service is stopped or the console is not answering.
+
+Right-click it for **Open console** or **Quit**. It only reports; it never starts or stops anything.
+
 ## Where things are
 
 | What | Where |
@@ -66,6 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 | Server code | `C:\LabConnect\src` |
 | Gateway service | `CareLabConnect` in Services |
 | HTTPS service | `caddy` in Services |
+| Status icon | `C:\LabConnect\labconnect-tray.exe` |
 
 ## Keep in mind
 

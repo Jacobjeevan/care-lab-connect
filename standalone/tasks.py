@@ -25,6 +25,10 @@ def _failed(what, exc):
     )
 
 
+# The console reads this worker's last database activity as its heartbeat.
+WORKER_NAME = "labconnect-worker"
+
+
 def reconcile():
     devices = Device.objects.filter(
         gateway__tenant=settings.LABCONNECT_TENANT,

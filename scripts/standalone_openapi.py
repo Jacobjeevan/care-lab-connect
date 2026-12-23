@@ -86,7 +86,9 @@ def registered(patterns, prefix="/"):
         route = str(pattern.pattern)
         if isinstance(pattern, URLResolver):
             yield from registered(pattern.url_patterns, prefix + route)
-        elif (prefix + route).startswith(PREFIX) or prefix + route == "/health/":
+        elif (prefix + route).startswith(PREFIX) or (prefix + route).startswith(
+            "/health/"
+        ):
             if route.startswith("^"):
                 match = re.fullmatch(r"\^\(\?P<kind>([\w|-]+)\)/\$", route)
                 if not match:
@@ -753,6 +755,27 @@ def build():
             },
         }
     }
+    new_paths["/health/status/"] = {
+        "get": {
+            "operationId": "standalone-health-status",
+            "tags": ["Service"],
+            "summary": "Read whether the worker runs, CARE answers and samples are held.",
+            "security": [],
+            "responses": {
+                "200": json_response(
+                    "Counts and booleans only, for the lab PC status icon.",
+                    obj(
+                        {
+                            "worker_running": BOOL,
+                            "care_reachable": BOOL,
+                            "held_samples": {"type": "integer"},
+                        }
+                    ),
+                    {"worker_running": True, "care_reachable": True, "held_samples": 0},
+                )
+            },
+        }
+    }
     paths = {}
     for path, pattern in registered(get_resolver().url_patterns):
         if path in paths:
@@ -785,7 +808,7 @@ def build():
         else:
             allowed = (
                 {"get"}
-                if path == "/health/" or path.endswith("/auth/session/")
+                if path.startswith("/health/") or path.endswith("/auth/session/")
                 else {"post"}
             )
         if set(src) != allowed:

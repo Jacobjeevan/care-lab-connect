@@ -4,8 +4,10 @@ from html.parser import HTMLParser
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+import psycopg
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -20,6 +22,7 @@ from standalone.clinical_models import (
 )
 from standalone.models import Assignment, Audit, Device, Gateway, Issue, Receipt
 from standalone.operators import role_names
+from standalone.tasks import WORKER_NAME
 
 FACILITY = "191b9c5d-b022-4dc5-9267-848d0c86ee40"
 
@@ -140,6 +143,28 @@ class ClinicalConsoleTests(TestCase):
             disposition=disposition,
             reason="Review synthetic correction.",
         )
+
+    def test_health_status_counts_held_samples_without_identifiers(self):
+        self.analyte("review")
+        self.analyte("review")
+        self.analyte("review", "SAMPLE-PRIVATE-43")
+        self.analyte("posted", "SAMPLE-PRIVATE-44")
+        Issue.objects.create(device=self.dev, code="work_sync_failed", detail="x")
+        status = Client().get("/health/status/")
+        self.assertEqual(
+            status.json(),
+            {"worker_running": False, "care_reachable": False, "held_samples": 2},
+        )
+        self.assertNotIn(b"SAMPLE-PRIVATE", status.content)
+        params = connection.get_connection_params()
+        with psycopg.connect(
+            **{k: params[k] for k in ("dbname", "user", "password", "host", "port")},
+            application_name=WORKER_NAME,
+        ) as worker:
+            worker.execute("SELECT 1")
+            # The test transaction would otherwise reuse its first activity snapshot.
+            connection.cursor().execute("SELECT pg_stat_clear_snapshot()")
+            self.assertTrue(Client().get("/health/status/").json()["worker_running"])
 
     def test_native_order_report_provenance_and_private_filters(self):
         source = self.analyte("posted")
