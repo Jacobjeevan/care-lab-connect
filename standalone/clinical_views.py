@@ -232,10 +232,12 @@ def cases(request, facility_id):
                 "code": r.code,
                 "reason": r.reason,
                 "device_id": str(r.run.device_id),
+                "accession": r.run.accession,
+                "received_at": r.receipt.received_at,
             }
             for r in rows(f)
             .filter(disposition="review")
-            .select_related("run")
+            .select_related("run", "receipt")
             .order_by("-receipt__received_at", "id")[:200]
         ]
     )

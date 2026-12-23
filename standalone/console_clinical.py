@@ -157,14 +157,18 @@ def work_context(dashboard, api, *, search="", instrument=""):
 def review_context(dashboard, api):
     permission(dashboard, "review")
     names = bench_names(dashboard)
+    cases = api("standalone-clinical-cases")
+    samples = {}
+    for row in cases:
+        instrument = names.get(str(row["device_id"]), "Analyzer unavailable")
+        sample = samples.setdefault(
+            (row["accession"], instrument),
+            {"accession": row["accession"], "instrument": instrument, "rows": []},
+        )
+        sample["rows"].append({**row, "instrument": instrument})
     return {
-        "cases": [
-            {
-                **row,
-                "instrument": names.get(str(row["device_id"]), "Analyzer unavailable"),
-            }
-            for row in api("standalone-clinical-cases")
-        ],
+        "cases": cases,
+        "samples": list(samples.values()),
         "section_url": api.url(),
     }
 
