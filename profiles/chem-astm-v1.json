@@ -6,6 +6,9 @@
   "source": "docs/profiles.md",
   "source_timezone": "+05:30",
   "driver": "lc-astm-serial",
+  "gateway": {
+    "handler": "astm"
+  },
   "transport": "serial-astm",
   "device_roles": [
     "serial-sender"

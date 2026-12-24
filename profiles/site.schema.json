@@ -77,6 +77,30 @@
           "additionalProperties": false,
           "properties": {
             "transport": {
+              "const": "astm-tcp"
+            },
+            "listen": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "peer_ip": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "transport",
+            "listen",
+            "peer_ip"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "transport": {
               "const": "astm-serial"
             },
             "port": {
@@ -120,7 +144,6 @@
           },
           "unit": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 255
           },
           "specimen_type": {
@@ -173,7 +196,6 @@
           },
           "unit": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 255
           },
           "specimen_type": {

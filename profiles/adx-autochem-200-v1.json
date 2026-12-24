@@ -5,7 +5,14 @@
   "firmware": "unknown",
   "source": "Auto Chemistry Analyzer HL7 Interface User's Manual (E-LAB ES-480/380/200, HL7 v2.3.1, 2020-01-02) and the ADX-AUTOCHEM-200 user manual LIS screen (p. 65); test codes from the site's Test Code On LIS table, 2026-12-08",
   "source_timezone": "+05:30",
-  "driver": "adx-hl7-2.3.1",
+  "driver": "adx-autochem-200",
+  "gateway": {
+    "handler": "hl7-2.3.1",
+    "options": [
+      "long-msa",
+      "qry-q02-not-found"
+    ]
+  },
   "transport": "tcp-mllp",
   "device_roles": [
     "tcp-client"
@@ -68,7 +75,6 @@
       "Serum": "SER",
       "Whole Blood": "LP15247-7"
     },
-    "kind_field": "MSH-16",
     "not_results": "^$",
     "worklist": "none"
   },

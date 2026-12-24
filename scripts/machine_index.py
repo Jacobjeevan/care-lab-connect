@@ -9,7 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BEGIN = "<!-- BEGIN PROFILE INDEX -->"
 END = "<!-- END PROFILE INDEX -->"
-TRANSPORT_NAMES = {"tcp-mllp": "MLLP/TCP", "serial-astm": "ASTM serial"}
+TRANSPORT_NAMES = {
+    "tcp-mllp": "MLLP/TCP",
+    "serial-astm": "ASTM serial",
+    "tcp-astm": "ASTM/TCP",
+}
 DIRECTION_NAMES = {"query": "Barcode query", "push": "Order push"}
 
 
@@ -63,7 +67,7 @@ def profile_tables(directory):
                     literal(path.stem),
                     literal(assay["code"]),
                     literal(assay["specimen"]),
-                    literal(assay["unit"]),
+                    literal(assay["unit"]) if assay["unit"] else "none (text)",
                     literal(loinc) if loinc else "—",
                 ]
             )

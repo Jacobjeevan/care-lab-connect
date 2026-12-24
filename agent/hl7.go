@@ -204,7 +204,10 @@ func (a *agent) session(ctx context.Context, d device, c net.Conn) error {
 	}
 	return ctx.Err()
 }
-func (a *agent) listen(ctx context.Context, d device) error {
+func (a *agent) listen(ctx context.Context, d device) error { return a.accept(ctx, d, a.session) }
+
+// accept listens on the binding's port and hands each connection from its peer to handle.
+func (a *agent) accept(ctx context.Context, d device, handle func(context.Context, device, net.Conn) error) error {
 	var lc net.ListenConfig
 	ln, e := lc.Listen(ctx, "tcp", d.Connection.Listen)
 	if e != nil {
@@ -244,7 +247,7 @@ func (a *agent) listen(ctx context.Context, d device) error {
 		go func() {
 			defer group.Done()
 			defer func() { <-slots }()
-			err := a.session(ctx, d, c)
+			err := handle(ctx, d, c)
 			if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
 				a.issue(d.ID, "inbound_exchange_failed")
 			}

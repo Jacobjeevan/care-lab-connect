@@ -31,6 +31,7 @@ type connection struct {
 type device struct {
 	ID           string     `json:"id"`
 	Profile      string     `json:"profile"`
+	Gateway      gateway    `json:"gateway"`
 	Capabilities []string   `json:"capabilities"`
 	Connection   connection `json:"connection"`
 	Paused       bool       `json:"paused"`

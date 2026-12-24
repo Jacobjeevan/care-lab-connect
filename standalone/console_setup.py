@@ -20,6 +20,7 @@ PROFILE_IDS = (
     "chem-astm-v1",
     "adx-heme-340-v1",
     "adx-autochem-200-v1",
+    "erba-h560-v1",
 )
 MODES = {
     "query": "Analyzer looks up orders by barcode",
@@ -609,7 +610,9 @@ def _facility_action(request, dashboard, api):
             {"transport": "astm-serial", "port": post.get("port", ""), "baud": 9600}
             if profile["transport"] == "serial-astm"
             else {
-                "transport": "mllp",
+                "transport": "astm-tcp"
+                if profile["transport"] == "tcp-astm"
+                else "mllp",
                 "listen": post.get("listen", ""),
                 "peer_ip": post.get("peer_ip", ""),
             }

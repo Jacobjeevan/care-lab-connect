@@ -44,9 +44,9 @@ func storage(t *testing.T) *store {
 }
 func peer(profile, id string) device {
 	if profile == "chem-astm-v1" {
-		return device{ID: id, Status: "simulated", Profile: profile, Capabilities: []string{"results"}, Connection: connection{Transport: "astm-serial", Port: "COM9", Baud: 9600}}
+		return device{ID: id, Status: "simulated", Profile: profile, Gateway: gateway{Handler: "astm"}, Capabilities: []string{"results"}, Connection: connection{Transport: "astm-serial", Port: "COM9", Baud: 9600}}
 	}
-	return device{ID: id, Status: "simulated", Profile: profile, Capabilities: []string{"results", "query", "push"}, Connection: connection{Transport: "mllp", Listen: "127.0.0.1:1234", PeerIP: "127.0.0.1", PushAddress: "127.0.0.1:1235"}}
+	return device{ID: id, Status: "simulated", Profile: profile, Gateway: gateway{Handler: "hl7-2.5.1"}, Capabilities: []string{"results", "query", "push"}, Connection: connection{Transport: "mllp", Listen: "127.0.0.1:1234", PeerIP: "127.0.0.1", PushAddress: "127.0.0.1:1235"}}
 }
 func capture(s *store) (receipt, error) {
 	it, ok, e := s.next()
@@ -295,9 +295,13 @@ func TestOnlyActiveLocalBindingsCanDispatch(t *testing.T) {
 		}
 	}
 	unknown := peer("cbc-hl7-v1", "cbc")
-	unknown.Profile = "cbc-hl7-v2"
+	unknown.Gateway.Handler = "hl7-9"
 	if e := validateConfig(configuration{Version: 1, Devices: []device{unknown}}); e == nil {
-		t.Fatal("unknown profile accepted")
+		t.Fatal("unknown handler accepted")
+	}
+	unknown.Gateway = gateway{Handler: "hl7-2.5.1", Options: []string{"long-msa"}}
+	if e := validateConfig(configuration{Version: 1, Devices: []device{unknown}}); e == nil {
+		t.Fatal("option unknown to the handler accepted")
 	}
 	if e := validateConfig(configuration{Version: 2}); e == nil {
 		t.Fatal("unknown contract accepted")
@@ -353,7 +357,7 @@ func TestPartialNativeReplyAndOversizeBound(t *testing.T) {
 	}
 }
 func adxPeer() device {
-	return device{ID: "adx", Status: "simulated", Profile: "adx-heme-340-v1", Capabilities: []string{"results", "query"}, Connection: connection{Transport: "mllp", Listen: "127.0.0.1:1234", PeerIP: "127.0.0.1"}}
+	return device{ID: "adx", Status: "simulated", Profile: "adx-heme-340-v1", Gateway: gateway{Handler: "hl7-2.3.1"}, Capabilities: []string{"results", "query"}, Connection: connection{Transport: "mllp", Listen: "127.0.0.1:1234", PeerIP: "127.0.0.1"}}
 }
 func TestADXHeartbeatCustodyAndQC(t *testing.T) {
 	for _, tc := range []struct {
@@ -430,6 +434,7 @@ func TestADXRejectsPush(t *testing.T) {
 func TestADXAutochemAckAndQueryNotFound(t *testing.T) {
 	d := adxPeer()
 	d.Profile, d.Capabilities = "adx-autochem-200-v1", []string{"results"}
+	d.Gateway.Options = []string{"long-msa", "qry-q02-not-found"}
 	for _, tc := range []struct{ vector, want string }{
 		{"result", "|ACK^R01|1|P|2.3.1||||||UNICODE\rMSA|AA|1|Message Accepted|||0\r"},
 		{"qc", "MSA|AA|2|Message Accepted|||0\r"},

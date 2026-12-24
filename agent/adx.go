@@ -9,17 +9,17 @@ import (
 	"time"
 )
 
-// ADX HL7 v2.3.1 family over MLLP, per the vendor HL7 interface manuals. The gateway
-// only frames, ACKs and relays; each model's codes live in its profile on the server.
-// A new model that uses ORU^R01 and ORM^O01 and dials the gateway needs only its profile
-// ID in register below.
+// HL7 v2.3.1 over MLLP (ADX-340, ADX AutoChem 200, Erba H560), per the vendor HL7 interface
+// manuals. The gateway only frames, ACKs and relays; each model's codes live in its profile
+// on the server. A model that uses ORU^R01 and ORM^O01 and dials the gateway needs only a
+// profile with "gateway": {"handler": "hl7-2.3.1"}.
 type adxHL7 struct{}
 
-func init() { register(adxHL7{}, "adx-heme-340-v1", "adx-autochem-200-v1") }
+func init() { register(adxHL7{}, "hl7-2.3.1") }
 
 // Chemistry models (E-LAB manual 5.2) expect the long MSA with an error code; 0 is no error.
 func adxAck(d device, code, id string) string {
-	if d.Profile == "adx-autochem-200-v1" {
+	if d.option("long-msa") {
 		return "MSA|" + code + "|" + id + "|Message Accepted|||0"
 	}
 	return "MSA|" + code + "|" + id
@@ -29,7 +29,7 @@ func adxAck(d device, code, id string) string {
 func (adxHL7) check(d device) error {
 	c := d.Connection
 	_, _, e := net.SplitHostPort(c.Listen)
-	if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || d.can("push") {
+	if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || d.can("push") || !d.optionsWithin("long-msa", "qry-q02-not-found") {
 		return errIdentity
 	}
 	return nil
@@ -91,7 +91,7 @@ func (adxHL7) exchange(ctx context.Context, a *agent, d device, c net.Conn, wire
 		return a.query(ctx, d, c, wire, h[9])
 	case "QRY^Q02":
 		// shortcut: no DSR^Q03 worklist yet; "not found" lets a bidirectional analyzer run its own tests.
-		if d.Profile != "adx-autochem-200-v1" {
+		if !d.option("qry-q02-not-found") {
 			return errEnvelope
 		}
 		return writeAll(c, adxMessage("QCK^Q02", h[9], h[10], adxAck(d, "AA", h[9]), "ERR|0", "QAK|SR|NF"))

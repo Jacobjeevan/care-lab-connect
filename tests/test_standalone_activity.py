@@ -31,6 +31,7 @@ from standalone.models import (
     SpecimenAlias,
 )
 from standalone.operators import role_names
+from tests.protocol._vectors import QUALITATIVE, qualitative_profile
 
 FACILITY = "aa21ad63-504c-4500-84a1-d7d368d46ee0"
 
@@ -179,6 +180,36 @@ class SetupActivities(TestCase):
     LABCONNECT_DEMO=True,
 )
 class ActivityApprovals(SetupActivities, APITestCase):
+    def test_qualitative_text_definition_matches_unitless_assays(self):
+        served = qualitative_profile()
+        served.start()
+        self.addCleanup(served.stop)
+        self.device.profile = QUALITATIVE
+        self.device.mode = "results"
+        self.device.capabilities = ["results"]
+        self.device.save()
+        for specimen in [self.specimen, *self.panel["specimen_requirements"]]:
+            specimen["type_collected"]["code"] = "SPT"
+        mtb = self.observation("MTB result", "urn-mtb", "")
+        mtb.pop("permitted_unit")
+        mtb["permitted_data_type"] = "string"
+        united = self.observation("MTB with unit", "urn-mtb-unit", "%")
+        united["permitted_data_type"] = "string"
+        self.panel["observation_result_requirements"] = [mtb, united]
+        rows = {
+            r["id"]: r
+            for r in self.preview(self.selection(self.panel)).json()["activities"][0][
+                "observations"
+            ]
+        }
+        # A text definition with no unit is offered only the qualitative assays.
+        self.assertEqual(
+            (rows[mtb["id"]]["status"], rows[mtb["id"]]["choices"]),
+            ("select", ["MTB", "MTB_TRACE", "RIF"]),
+        )
+        # Text with a unit is neither a measured nor a qualitative definition.
+        self.assertEqual(rows[united["id"]]["status"], "conflict")
+
     def test_catalog_preview_approval_and_persistent_replay(self):
         catalog = self.client.get(self.base + "activities/?title=CBC")
         self.assertEqual(catalog.status_code, 200)

@@ -11,12 +11,12 @@ import (
 // (ORU^R01) and worklist queries (QBP^Q11 -> RSP^K11); the gateway dials it for push.
 type cbcHL7 struct{}
 
-func init() { register(cbcHL7{}, "cbc-hl7-v1") }
+func init() { register(cbcHL7{}, "hl7-2.5.1") }
 
 func (cbcHL7) check(d device) error {
 	c := d.Connection
 	_, _, e := net.SplitHostPort(c.Listen)
-	if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil {
+	if e != nil || c.Transport != "mllp" || net.ParseIP(c.PeerIP) == nil || !d.optionsWithin() {
 		return errIdentity
 	}
 	if d.can("push") {

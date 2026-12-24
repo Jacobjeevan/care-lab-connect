@@ -99,10 +99,10 @@ class AdxHeme340Tests(unittest.TestCase):
         self.assertEqual((got["HGB"]["value"], got["HGB"]["unit"]), ("12.8", "g/dL"))
         self.assertEqual(got["PDW_CV"]["value"], "17.6")
 
-    def test_another_adx_model_needs_only_a_profile(self):
-        # A sibling model that puts the barcode in OBR-2 and calls WBC "WBC#".
+    def test_another_hl7_231_model_needs_only_a_profile(self):
+        # A model on the generic base that puts the barcode in OBR-2 and calls WBC "WBC#".
         other = get_profile(ADX)
-        other.update(id="adx-other-v1")
+        other.update(id="adx-other-v1", driver="hl7-2.3.1")
         other["driver_config"].update(sample_field="OBR-2", specimen="SERUM")
         other["assays"][0]["source_codes"] = ["WBC#"]
         wire = V["field"].replace(b"|6690-2^WBC^LN|", b"|WBC#|", 1)

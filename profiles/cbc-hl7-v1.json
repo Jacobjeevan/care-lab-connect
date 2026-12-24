@@ -6,6 +6,9 @@
   "source": "docs/profiles.md",
   "source_timezone": "+05:30",
   "driver": "lc-hl7-2.5.1",
+  "gateway": {
+    "handler": "hl7-2.5.1"
+  },
   "transport": "tcp-mllp",
   "device_roles": [
     "tcp-client",

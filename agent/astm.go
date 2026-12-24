@@ -154,6 +154,12 @@ func (a *agent) serialLoop(ctx context.Context, d device) error {
 	defer p.Close()
 	a.connected(d.ID, true)
 	defer a.connected(d.ID, false)
+	return a.astmLink(ctx, d, p)
+}
+
+// astmLink runs the E1381 receiver over any byte stream (serial port or TCP socket). A Read
+// of 0 bytes with no error is an idle poll that lets ctx and the frame deadline be checked.
+func (a *agent) astmLink(ctx context.Context, d device, p io.ReadWriter) error {
 	var frame []byte
 	var discard bool
 	var lastByte time.Time

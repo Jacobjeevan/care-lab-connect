@@ -144,7 +144,7 @@ def update_config(gateway, request):
     return {
         "contract_version": 1,
         "devices": [
-            device_data(d)
+            {**device_data(d), "gateway": get_profile(d.profile).get("gateway", {})}
             for d in Device.objects.filter(gateway=gateway).order_by("id")
         ],
     }
@@ -566,7 +566,7 @@ def register_device(facility, request):
     if siblings.filter(name=data["name"]).exists():
         raise services.Conflict("A device already uses this name.")
     connection = data["connection"]
-    identity = "listen" if connection["transport"] == "mllp" else "port"
+    identity = "port" if connection["transport"] == "astm-serial" else "listen"
     if any(s.connection.get(identity) == connection[identity] for s in siblings):
         raise services.Conflict("This local connection already belongs to a device.")
     device = Device.objects.create(gateway=gate, **data)
@@ -880,7 +880,7 @@ def edit_connection(facility, device, request):
             "connection": connection,
         }
     ).is_valid(raise_exception=True)
-    identity = "listen" if connection["transport"] == "mllp" else "port"
+    identity = "port" if connection["transport"] == "astm-serial" else "listen"
     if any(
         s.connection.get(identity) == connection[identity]
         for s in Device.objects.filter(gateway=device.gateway).exclude(pk=device.pk)
