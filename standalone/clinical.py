@@ -83,7 +83,10 @@ class _SharedReads:
         if name in _CACHED:
             return lambda *args: self._read(name, attr, args)
         if name == "create_report":
-            return lambda *args: self._write(attr, args, ("reports",))
+            # A new report changes its order, which the sample lookup also carries.
+            return lambda *args: self._write(
+                attr, args, ("reports",), ("order",), ("label",)
+            )
         if name == "write_observations":
             return lambda *args: self._write(attr, args, ("report", *args[:2]))
         return attr
@@ -109,13 +112,13 @@ class _SharedReads:
             raise hit[2]
         return deepcopy(hit[1])
 
-    def _write(self, attr, args, stale):
+    def _write(self, attr, args, *stale):
         try:
             return attr(*args)
         finally:
-            stale = tuple(str(s) for s in stale)
-            for key in [k for k in self._memo if k[: len(stale)] == stale]:
-                del self._memo[key]
+            for prefix in (tuple(str(s) for s in p) for p in stale):
+                for key in [k for k in self._memo if k[: len(prefix)] == prefix]:
+                    del self._memo[key]
 
 
 def list_definitions(facility_uuid, title=""):

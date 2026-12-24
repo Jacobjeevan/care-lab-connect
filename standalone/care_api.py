@@ -1,6 +1,5 @@
 """The standalone bridge's only clinical transport: authenticated stock CARE HTTPS."""
 
-import json
 import logging
 import os
 import re
@@ -43,30 +42,15 @@ def _unavailable(reason, method, path, detail, kind=None):
     return (kind or CareUnavailable)(detail)
 
 
-def _expired(status, body):
-    # CARE's JWT auth sets no WWW-Authenticate header, so DRF answers an expired token with 403.
-    return status == 401 or (
-        status == 403
-        and isinstance(body, dict)
-        and body.get("code") == "token_not_valid"
-    )
-
-
 def _token_rejected(response):
-    if response.status_code not in {400, 401, 403}:
-        return False
+    # CARE's JWT auth sets no WWW-Authenticate header, so DRF answers an expired token with 403.
+    if response.status_code != 403:
+        return response.status_code == 401
     try:
         body = response.json()
     except ValueError:
-        return response.status_code == 401
-    if response.status_code == 400:
-        # CARE signs in each call of a batch again; one refused rolls the batch back.
-        results = body.get("results") if isinstance(body, dict) else None
-        return isinstance(results, list) and any(
-            isinstance(r, dict) and _expired(r.get("status_code"), r.get("data"))
-            for r in results
-        )
-    return _expired(response.status_code, body)
+        return False
+    return isinstance(body, dict) and body.get("code") == "token_not_valid"
 
 
 def cause(error):
@@ -110,24 +94,6 @@ def _log_refusal(method, path, response):
         response.headers.get("content-type"),
         body,
     )
-
-
-def _call(method, path, options):
-    return method, path, json.dumps([options.get("json"), options.get("params")])
-
-
-class _Answer:
-    """What CARE answered one call inside a batch, replayed as that call's response."""
-
-    headers: dict = {}
-
-    def __init__(self, status_code, data):
-        self.status_code = status_code
-        self.content = b"" if data is None else json.dumps(data).encode()
-        self.text = self.content.decode()
-
-    def json(self):
-        return json.loads(self.content)
 
 
 class CareWriteRejected(Exception):
@@ -239,11 +205,8 @@ class Care:
         self.credentials = credentials or Credentials()
         self.core = "facility/" + self.facility + "/"
         self.last_used = 0.0
-        self.stored = {}
 
     def _send(self, method, path, **options):
-        if stored := self.stored.get(_call(method, path, options)):
-            return stored
         if time.monotonic() - self.last_used > IDLE_RECONNECT:
             self.session.close()  # drops pooled sockets; the session stays usable
         try:
@@ -357,7 +320,6 @@ class Care:
         missing=False,
         scan=False,
         clinical_write=False,
-        batch=False,
         **options,
     ):
         access = self._authenticate()
@@ -383,14 +345,6 @@ class Care:
             and "Multiple specimens found" in response.text
         ):
             return _SCAN_MULTIPLE
-        if batch and response.status_code in {400, 500}:
-            # CARE ran the batch and rolled all of it back; each call's answer says why.
-            try:
-                answer = response.json()
-            except ValueError:
-                answer = None
-            if isinstance(answer, dict) and isinstance(answer.get("results"), list):
-                return answer
         if not 200 <= response.status_code < 300:
             if clinical_write and 400 <= response.status_code < 500:
                 log.warning(
@@ -623,108 +577,19 @@ class Care:
             clinical_write=True,
         )
 
-    def batch(self, calls, write=False):
-        """Run (method, path, body) calls in order in one CARE transaction.
-        Gives each call's (status, data), up to the first server error. If any call
-        fails, CARE rolls back every write in the batch."""
-        answer = self.request(
-            "POST",
-            "batch_requests/",
-            json={
-                "requests": [
-                    {
-                        "url": "/api/v1/" + path,
-                        "method": method,
-                        "body": body or {},
-                        "reference_id": str(i),
-                    }
-                    for i, (method, path, body) in enumerate(calls)
-                ]
-            },
-            batch=True,
-            clinical_write=write,
-        )
-        results = answer.get("results") if isinstance(answer, dict) else None
-        if not isinstance(results, list) or not 0 < len(results) <= len(calls):
-            raise CareUnavailable()
-        answers = []
-        for i, result in enumerate(results):
-            if (
-                not isinstance(result, dict)
-                or result.get("reference_id") != str(i)
-                or not isinstance(result.get("status_code"), int)
-            ):
-                raise CareUnavailable()
-            answers.append((result["status_code"], result.get("data")))
-        return answers
-
-    def prefetch(self, calls):
-        """Answer these reads from one batch until the next prefetch or write."""
-        self.stored = {}
-        if calls:
-            answers = self.batch(calls)
-            self.stored = {
-                _call(method, path, {"json": body}): _Answer(*answer)
-                for (method, path, body), answer in zip(calls, answers)
-            }
-
-    def target_calls(self, accession, order, reports=()):
-        """The reads label(), order(), panel() and report() make for one result."""
-        calls = [
-            (
-                "POST",
-                self.core + "specimen/retrieve_by_accession_identifier/",
-                {"accession_identifier": accession},
-            ),
-            (
-                "GET",
-                self.core + "service_request/" + uuid_text(order["id"]) + "/",
-                None,
-            ),
-        ]
-        if linked := order.get("activity_definition"):
-            calls.append(
-                (
-                    "GET",
-                    self.core + "activity_definition/" + _slug(linked["slug"]) + "/",
-                    None,
-                )
-            )
-        patient = uuid_text(order["encounter"]["patient"]["id"])
-        return calls + [
-            (
-                "GET",
-                "patient/" + patient + "/diagnostic_report/" + uuid_text(r) + "/",
-                None,
-            )
-            for r in reports
-        ]
-
     def write_observations(self, patient, report, observations):
-        """Post all values in one all-or-nothing batch that also reads the report back.
-        True when CARE saved them, and report() then answers from that read. False
-        when CARE saved none. Raises when the outcome is unknown."""
-        self.stored = {}
-        path = (
+        """Post a result's values in one upsert. When CARE refuses one value it raises
+        CareWriteRejected, and keeps the values it saved before that one."""
+        return self.request(
+            "POST",
             "patient/"
             + uuid_text(patient)
             + "/diagnostic_report/"
             + uuid_text(report)
-            + "/"
+            + "/upsert_observations/",
+            json={"observations": observations},
+            clinical_write=True,
         )
-        answers = self.batch(
-            [
-                ("POST", path + "upsert_observations/", {"observations": observations}),
-                ("GET", path, None),
-            ],
-            write=True,
-        )
-        if any(status > 299 for status, _ in answers):
-            return False
-        if len(answers) != 2:
-            raise CareUnavailable()
-        self.stored = {_call("GET", path, {}): _Answer(*answers[1])}
-        return True
 
 
 def _unresolved(status, http):

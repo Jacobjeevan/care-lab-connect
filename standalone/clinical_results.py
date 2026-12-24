@@ -402,11 +402,10 @@ def _report(care, order, row):
     anchor.attempted_at = timezone.now()
     anchor.save(update_fields=["attempted_at"])
     try:
-        created = care.create_report(patient, payload)
+        care.create_report(patient, payload)
     except (CareUnavailable, CareWriteRejected):
-        created = None
-    # The order now lists the new report: read CARE again before any value goes in.
-    _refresh(care, row, order, created.get("id") if isinstance(created, dict) else None)
+        pass
+    # The order now lists the new report: read it again before any value goes in.
     current = care.order(order["id"])
     if not current:
         raise NeedsReview("The CARE order or specimen changed before posting.")
@@ -704,17 +703,6 @@ def _plan(row, parsed, allow_new):
     return _Plan(row, [s for s, _ in siblings], care, order, definition, expected, body)
 
 
-def _refresh(care, row, order, created=None):
-    """Read the sample, order, test and reports again, in one batch."""
-    forget_reads()
-    reports = [r["id"] for r in order.get("diagnostic_reports") or []]
-    care.prefetch(
-        care.target_calls(
-            row.run.accession, order, reports + ([created] if created else [])
-        )
-    )
-
-
 def _recheck(care, order, plans, held):
     """The checks right before a write, for each value not yet held."""
     current = None
@@ -731,15 +719,17 @@ def _recheck(care, order, plans, held):
 
 
 def _write(care, patient, report_id, plans):
-    """Send every value in one batch. If CARE rejects it, send each value alone, so a
-    bad value holds only itself. Returns the plans CARE rejected outright."""
+    """Send every value in one upsert. If CARE refuses one, send the rest alone, so a
+    bad value holds only itself. Returns the plans CARE refused."""
     try:
-        saved = care.write_observations(patient, report_id, [p.body for p in plans])
-    except (CareUnavailable, CareWriteRejected):
+        care.write_observations(patient, report_id, [p.body for p in plans])
+        return set()
+    except CareUnavailable:
         return set()  # Unknown outcome: the readback settles it.
-    if saved or len(plans) == 1:
-        return set() if saved else set(plans)
-    # Never send a value twice, even if CARE kept part of the rejected batch.
+    except CareWriteRejected:
+        if len(plans) == 1:
+            return set(plans)
+    # CARE keeps the values it saved before the one it refused: never send those twice.
     kept = {
         o.get("note")
         for o in (care.report(patient, report_id) or {}).get("observations", [])
@@ -749,16 +739,17 @@ def _write(care, patient, report_id, plans):
         if plan.expected["note"] in kept:
             continue
         try:
-            if not care.write_observations(patient, report_id, [plan.body]):
-                rejected.add(plan)
-        except (CareUnavailable, CareWriteRejected):
+            care.write_observations(patient, report_id, [plan.body])
+        except CareWriteRejected:
+            rejected.add(plan)
+        except CareUnavailable:
             pass
     return rejected
 
 
 def _post(plans):
     """Post one report's values: check CARE again under the order lock, then write
-    them all in one batch and read them back. Returns {plan: why it is held}."""
+    them all in one upsert and read them back. Returns {plan: why it is held}."""
     if connection.in_atomic_block:
         raise RuntimeError("Commit clinical write evidence before contacting CARE.")
     care, order, first = plans[0].care, plans[0].order, plans[0].row
@@ -766,7 +757,7 @@ def _post(plans):
     with serial("order/" + order["id"]):
         try:
             # A remote writer could have acted since planning; read CARE again.
-            _refresh(care, first, order)
+            forget_reads()
             current = _recheck(care, order, plans, held)
             if not current:
                 return held
@@ -819,8 +810,6 @@ def _post(plans):
         except NeedsReview as exc:
             for plan in plans:
                 held.setdefault(plan, exc)
-        finally:
-            care.prefetch(())
     return held
 
 

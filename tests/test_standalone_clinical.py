@@ -729,21 +729,6 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
     def route(self, method, path, body):
         core = f"facility/{ACTIVITY_FACILITY}/"
         reports = f"patient/{self.patient}/diagnostic_report/"
-        if path == "batch_requests/":
-            results = []
-            for call in body["requests"]:
-                status, data = self.route(
-                    call["method"], call["url"].removeprefix("/api/v1/"), call["body"]
-                )
-                results.append(
-                    {
-                        "reference_id": call["reference_id"],
-                        "status_code": status,
-                        "data": data,
-                    }
-                )
-            failed = any(r["status_code"] > 299 for r in results)
-            return (400 if failed else 200), {"results": results}
         if path == core + "specimen/retrieve_by_accession_identifier/":
             sr = {"id": self.order["id"], "encounter": self.order["encounter"]}
             return 200, {**self.tube, "service_request": sr}
@@ -758,15 +743,13 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             return 200, {"count": len(listed), "results": listed}
         report, _, action = path.removeprefix(reports).partition("/")
         if action == "upsert_observations/":
-            # This fake CARE refuses the value 666, and then saves nothing.
-            if any(
-                o["observation"]["value"].get("value") == "666"
-                for o in body["observations"]
-            ):
-                return 400, {"errors": [{"type": "validation_error", "msg": "No"}]}
-            self.remote.write_observations.side_effect(
-                self.patient, report, body["observations"]
-            )
+            # Like CARE: save in order, and keep what was saved when refusing a value.
+            for observation in body["observations"]:
+                if observation["observation"]["value"].get("value") == "666":
+                    return 400, {"errors": [{"type": "validation_error", "msg": "No"}]}
+                self.remote.write_observations.side_effect(
+                    self.patient, report, [observation]
+                )
             return 200, {"message": "Observations updated"}
         if path.startswith(reports) and not action:
             return 200, next(r for r in self.reports if r["id"] == report)
@@ -779,35 +762,33 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             "order": core + f"service_request/{self.order['id']}/",
             "test": core + f"activity_definition/{self.panel['slug']}/",
             "new report": f"patient/{self.patient}/diagnostic_report/",
-            "batch": "batch_requests/",
         }.get(name) or f"patient/{self.patient}/diagnostic_report/{name}/"
 
-    def test_one_cbc_result_takes_seven_care_requests(self):
+    def test_one_cbc_result_takes_thirteen_care_requests(self):
         units = self.cbc()
         self.http_care()
         status, _ = self.receive([(code, "1.0", u) for code, u in units.items()])
         self.assertEqual(status, "processed")
         self.assertEqual(len(self.reports[0]["observations"]), 22)
-        # Check every value: sample, order, test. Then, under the order lock: read
-        # them again in one batch, create the report, read again, and send all 22
-        # values with their readback in one batch.
+        report = self.reports[0]["id"]
+        # Check the values: sample (with its order) and test. Under the order lock:
+        # check again, create the report and find it on the order, check again, then
+        # send all 22 values in one upsert and read them back.
         self.assertEqual(
             self.requests,
             [
                 self.care_path(name)
                 for name in (
-                    "lookup",
-                    "order",
-                    "test",
-                    "batch",
-                    "new report",
-                    "batch",
-                    "batch",
+                    *("lookup", "order", "test"),
+                    *("lookup", "order", "test"),
+                    *("new report", "order", report),
+                    *("lookup", "order"),
+                    *(report + "/upsert_observations", report),
                 )
             ],
         )
 
-    def test_a_result_for_an_existing_report_takes_six_care_requests(self):
+    def test_a_result_for_an_existing_report_takes_ten_care_requests(self):
         units = self.cbc()
         report = self.remote.create_report.side_effect(
             self.patient,
@@ -816,23 +797,27 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
                 "note": "Started in CARE",
                 "service_request": self.order["id"],
             },
-        )
+        )["id"]
         self.http_care()
         status, _ = self.receive([(code, "1.0", u) for code, u in units.items()])
         self.assertEqual(status, "processed")
-        self.assertEqual(len(report["observations"]), 22)
+        self.assertEqual(len(self.reports[0]["observations"]), 22)
         self.assertEqual(
             self.requests,
             [
                 self.care_path(name)
-                for name in ("lookup", "order", "test", report["id"], "batch", "batch")
+                for name in (
+                    *("lookup", "order", "test", report),
+                    *("lookup", "order", "test", report),
+                    *(report + "/upsert_observations", report),
+                )
             ],
         )
 
-    def test_a_value_care_rejects_holds_only_itself(self):
+    def test_a_value_care_refuses_holds_only_itself(self):
         units = self.cbc()
         self.http_care()
-        refused = next(iter(units))
+        refused = list(units)[10]
         status, receipt = self.receive(
             [
                 (code, "666" if code == refused else "1.0", u)
@@ -843,6 +828,7 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         rows = SourceAnalyte.objects.filter(receipt=receipt)
         self.assertEqual(rows.get(code=refused).reason, REJECTED)
         self.assertEqual(rows.filter(disposition="posted").count(), 21)
+        # CARE kept the values before the refused one; none is sent twice.
         self.assertEqual(len(self.reports[0]["observations"]), 21)
 
     def test_a_report_started_in_care_after_the_checks_gets_the_values(self):
@@ -850,8 +836,12 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         care = self.http_care()
 
         def start_report_then_serve(method, url, **options):
-            # Someone starts the report in CARE after the values were checked.
-            if url.endswith("/batch_requests/") and not self.reports:
+            answer = self.serve(method, url, **options)
+            # Someone starts the report in CARE right after the checks read the order.
+            if (
+                url.endswith(f"/service_request/{self.order['id']}/")
+                and not self.reports
+            ):
                 self.remote.create_report.side_effect(
                     self.patient,
                     {
@@ -860,7 +850,7 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
                         "service_request": self.order["id"],
                     },
                 )
-            return self.serve(method, url, **options)
+            return answer
 
         care.session.request = start_report_then_serve
         status, _ = self.receive([(code, "1.0", u) for code, u in units.items()])
@@ -892,49 +882,13 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             {"The CARE order or specimen changed before posting."},
         )
 
-    def test_a_batch_whose_sign_in_expires_midway_is_sent_once_more(self):
-        units = self.cbc()
-        care = self.http_care()
-        care.credentials.refresh = "R"
-        expired = {"code": "token_not_valid"}
-
-        def expire_then_serve(method, url, json=None, **options):
-            path = url.split("/api/v1/", 1)[1]
-            if path == "auth/token/refresh/":
-                self.requests.append(path)
-                return response(200, {"access": "B", "refresh": "R2"})
-            if options["headers"]["Authorization"] == "Bearer A" and "upsert" in str(
-                json
-            ):
-                # CARE signed in the batch, then refused its first call: it saved nothing.
-                self.requests.append(path)
-                return response(
-                    400,
-                    {
-                        "results": [
-                            {"reference_id": "0", "status_code": 403, "data": expired},
-                            {"reference_id": "1", "status_code": 403, "data": expired},
-                        ]
-                    },
-                )
-            return self.serve(method, url, json=json, **options)
-
-        care.session.request = expire_then_serve
-        status, _ = self.receive([(code, "1.0", u) for code, u in units.items()])
-        self.assertEqual(status, "processed")
-        self.assertEqual(len(self.reports[0]["observations"]), 22)
-        self.assertEqual(
-            self.requests[-3:],
-            ["batch_requests/", "auth/token/refresh/", "batch_requests/"],
-        )
-
     def test_a_write_whose_answer_is_lost_is_never_sent_again(self):
         units = self.cbc()
         care = self.http_care()
 
-        def save_then_lose_the_answer(method, url, json=None, **options):
-            answer = self.serve(method, url, json=json, **options)
-            if "upsert" in str(json):
+        def save_then_lose_the_answer(method, url, **options):
+            answer = self.serve(method, url, **options)
+            if url.endswith("/upsert_observations/"):
                 raise requests.Timeout()
             return answer
 
