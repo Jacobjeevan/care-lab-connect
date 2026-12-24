@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITransactionTestCase
 
-from standalone.care_api import LOOKUP, Care, CareUnavailable, Credentials
+from standalone.care_api import LOOKUP, Care, CareRefused, CareUnavailable, Credentials
 from standalone.clinical_models import SourceAnalyte
 from standalone.clinical_results import (
     NeedsReview,
@@ -104,6 +104,50 @@ class ClinicalTransportTests(SimpleTestCase):
             second.call_args_list[2].kwargs["headers"], {"Authorization": "Bearer B"}
         )
         self.assertEqual(a._authenticate(rejected="A"), "B")
+
+    def test_expired_token_403_is_renewed_once_through_refresh(self):
+        care = Care()
+        care.credentials.access, care.credentials.refresh = "A", "R"
+        expired = {
+            "detail": "Invalid Token, please relogin to continue",
+            "code": "token_not_valid",
+        }
+        with patch.object(
+            care.session,
+            "request",
+            side_effect=[
+                response(403, expired),
+                response(200, {"access": "B", "refresh": "R2"}),
+                response(200, {"ok": True}),
+            ],
+        ) as remote:
+            self.assertEqual(care.request("GET", care.core + "object/"), {"ok": True})
+        self.assertEqual(
+            [call.args[1].split("/api/v1/")[1] for call in remote.call_args_list],
+            [care.core + "object/", "auth/token/refresh/", care.core + "object/"],
+        )
+        self.assertEqual(
+            remote.call_args_list[2].kwargs["headers"], {"Authorization": "Bearer B"}
+        )
+
+    def test_permission_403_is_refused_without_renewal(self):
+        care = Care()
+        care.credentials.access, care.credentials.refresh = "A", "R"
+        denied = response(
+            403, {"detail": "You do not have permission to perform this action."}
+        )
+        proxy_page = response(403, {})
+        proxy_page._content = b"<html>403 Forbidden</html>"
+        for refusal in (denied, proxy_page):
+            with (
+                self.subTest(refusal.text),
+                patch.object(care.session, "request", return_value=refusal) as remote,
+                self.assertLogs("standalone.care_api", "WARNING"),
+                self.assertRaises(CareRefused),
+            ):
+                care.request("GET", care.core + "object/")
+            self.assertEqual(remote.call_count, 1)
+        self.assertEqual(care.credentials.access, "A")
 
     def test_idle_pooled_sockets_are_dropped_before_reuse(self):
         care = Care()

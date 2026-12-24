@@ -42,6 +42,17 @@ def _unavailable(reason, method, path, detail, kind=None):
     return (kind or CareUnavailable)(detail)
 
 
+def _token_rejected(response):
+    # CARE's JWT auth sets no WWW-Authenticate header, so DRF answers an expired token with 403.
+    if response.status_code != 403:
+        return response.status_code == 401
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == "token_not_valid"
+
+
 def cause(error):
     """An operator-readable cause for a failure, without patient data."""
     return (
@@ -286,7 +297,7 @@ class Care:
                 headers={"Authorization": "Bearer " + access},
                 **options,
             )
-            if response.status_code != 401 or attempt:
+            if attempt or not _token_rejected(response):
                 break
             access = self._authenticate(rejected=access)
         if missing and response.status_code == 404:
