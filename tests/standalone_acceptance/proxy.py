@@ -43,7 +43,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(size) if size else None
         fault = None
         target = None
-        if self.path.endswith("/upsert_observations/"):
+        if self.path.endswith("/upsert_observations/") or (
+            # Lab Connect sends a result's values inside one batch request.
+            self.path.endswith("/batch_requests/")
+            and b"/upsert_observations/" in (body or b"")
+        ):
             target = "observation"
         elif self.path.endswith("/diagnostic_report/"):
             target = "report_create"

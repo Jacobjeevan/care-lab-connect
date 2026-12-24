@@ -66,9 +66,14 @@ def shared_reads():
         _reads.reset(token)
 
 
+def forget_reads():
+    """Drop the reads shared so far, so the next checks ask CARE again."""
+    if (memo := _reads.get()) is not None:
+        memo.clear()
+
+
 class _SharedReads:
-    """Reads are reused for READ_MAX_AGE seconds; a write drops what it changed,
-    so the readback after each post and the checks before the next one see CARE now."""
+    """Reads are reused for READ_MAX_AGE seconds; a write drops what it changed."""
 
     def __init__(self, care, memo):
         self._care, self._memo = care, memo
@@ -79,7 +84,7 @@ class _SharedReads:
             return lambda *args: self._read(name, attr, args)
         if name == "create_report":
             return lambda *args: self._write(attr, args, ("reports",))
-        if name == "add_observation":
+        if name == "write_observations":
             return lambda *args: self._write(attr, args, ("report", *args[:2]))
         return attr
 
