@@ -58,6 +58,33 @@ class CareRefused(CareUnavailable):
     """CARE answered 403: the service account lacks access to this record."""
 
 
+class CareDown(CareUnavailable):
+    """CARE timed out, was unreachable, or answered 429 or 5xx."""
+
+
+# Who sends a 403 (CARE's permission check or a proxy page) shows in its headers and body.
+REFUSAL_LOG_SECONDS = 600
+_refusals_logged: dict = {}
+_SAMPLE_LIKE = re.compile(r"\b(?=[A-Za-z_-]*\d)[\w-]{5,}\b")
+
+
+def _log_refusal(method, path, response):
+    where = (method, _UUID.sub("{id}", path))
+    now = time.monotonic()
+    if now - _refusals_logged.get(where, -REFUSAL_LOG_SECONDS) < REFUSAL_LOG_SECONDS:
+        return
+    _refusals_logged[where] = now
+    body = _SAMPLE_LIKE.sub("{n}", _UUID.sub("{id}", response.text[:400]))[:150]
+    log.warning(
+        "CARE %s %s answered 403: server=%r via=%r content-type=%r body=%r",
+        *where,
+        response.headers.get("server"),
+        response.headers.get("via"),
+        response.headers.get("content-type"),
+        body,
+    )
+
+
 class CareWriteRejected(Exception):
     """A definitive validation/authorization response was received."""
 
@@ -185,6 +212,7 @@ class Care:
                 method,
                 path,
                 "CARE did not answer within 4 seconds. Try again. If it keeps happening, check this PC's internet connection.",
+                CareDown,
             ) from None
         except requests.RequestException as error:
             raise _unavailable(
@@ -192,6 +220,7 @@ class Care:
                 method,
                 path,
                 "Lab Connect could not reach CARE. Check this PC's internet connection.",
+                CareDown,
             ) from None
         finally:
             self.last_used = time.monotonic()
@@ -215,6 +244,8 @@ class Care:
                     tokens.access = data["access"]
                     tokens.refresh = data.get("refresh", tokens.refresh)
                     return tokens.access
+                if response.status_code == 403:
+                    _log_refusal("POST", "auth/token/refresh/", response)
                 if response.status_code not in {400, 401, 403}:
                     raise _unavailable(
                         f"HTTP {response.status_code}",
@@ -232,6 +263,8 @@ class Care:
                 "auth/login/",
                 json={"username": self.username, "password": password},
             )
+            if response.status_code == 403:
+                _log_refusal("POST", "auth/login/", response)
             if response.status_code in {400, 401, 403}:
                 # Only a rejected password waits, so a CARE hiccup is retried on the next click.
                 tokens.retry_after = time.monotonic() + LOGIN_RETRY
@@ -291,6 +324,8 @@ class Care:
             access = self._authenticate(rejected=access)
         if missing and response.status_code == 404:
             return None
+        if response.status_code == 403:
+            _log_refusal(method, path, response)
         if scan and response.status_code == 403:
             return _SCAN_BLOCKED
         if (
@@ -316,7 +351,11 @@ class Care:
                 f"CARE refused access (HTTP {status}). Check the service account's role in this facility."
                 if status in {401, 403}
                 else f"CARE answered HTTP {status}. Try again. If it keeps happening, check CARE.",
-                CareRefused if status == 403 else None,
+                CareRefused
+                if status == 403
+                else CareDown
+                if status == 429 or status >= 500
+                else None,
             )
         try:
             return response.json() if response.content else None
@@ -423,10 +462,11 @@ class Care:
         return list(rows.values())
 
     def discovery(self, activity_slugs=None):
+        """Active order IDs in scope, each with its list row's modified_date and status."""
         if activity_slugs == []:
-            return set()
+            return {}
         scope = order_scope()
-        ids = set()
+        rows = {}
         for key, value in scope:
             for slug in (
                 [None] if activity_slugs is None else sorted(set(activity_slugs))
@@ -439,8 +479,10 @@ class Care:
                         _identity((order.get("encounter") or {}).get("facility"))
                         == self.facility
                     ):
-                        ids.add(uuid_text(order["id"]))
-        return ids
+                        rows[uuid_text(order["id"])] = (
+                            f"{order.get('modified_date')} {order.get('status')}"
+                        )
+        return rows
 
     def locations(self):
         return list(self.pages(self.core + "location/", status="active"))

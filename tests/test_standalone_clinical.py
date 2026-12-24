@@ -154,17 +154,30 @@ class ClinicalTransportTests(SimpleTestCase):
         care.credentials.access = "A"
         order = str(uuid4())
         path = care.core + "service_request/" + order + "/"
+        refused = response(403, {})
+        refused._content = f"<html>Blocked {order} SYNTH-12345 by WAF</html>".encode()
+        refused.headers.update({"Server": "nginx", "Content-Type": "text/html"})
         with (
-            patch.object(care.session, "request", return_value=response(403, {})),
+            patch("standalone.care_api._refusals_logged", {}),
+            patch.object(care.session, "request", return_value=refused),
             self.assertLogs("standalone.care_api", "WARNING") as logs,
-            self.assertRaises(CareUnavailable) as failed,
         ):
-            care.request("GET", path)
+            for _ in range(2):
+                with self.assertRaises(CareUnavailable) as failed:
+                    care.request("GET", path)
         self.assertIn("HTTP 403", str(failed.exception.detail))
-        self.assertIn(
-            "GET facility/{id}/service_request/{id}/: HTTP 403", logs.output[0]
+        # Who answered is logged once per window, without IDs or sample IDs.
+        self.assertEqual(
+            logs.output[0],
+            "WARNING:standalone.care_api:CARE GET facility/{id}/service_request/{id}/ "
+            "answered 403: server='nginx' via=None content-type='text/html' "
+            "body='<html>Blocked {id} {n} by WAF</html>'",
         )
-        self.assertNotIn(order, logs.output[0])
+        self.assertEqual(len(logs.output), 3)
+        self.assertIn(
+            "GET facility/{id}/service_request/{id}/: HTTP 403", logs.output[1]
+        )
+        self.assertNotIn(order, "".join(logs.output))
         with (
             patch.object(care.session, "request", side_effect=requests.ReadTimeout()),
             self.assertLogs("standalone.care_api", "WARNING") as logs,

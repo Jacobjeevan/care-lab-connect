@@ -3,12 +3,14 @@
 import hashlib
 import json
 import logging
+import os
+import time
 from collections import Counter
 from datetime import datetime
 
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -22,6 +24,8 @@ from .activity_config import (
 from .care_api import (
     LOOKUP,
     UNCONFIRMED,
+    CareDown,
+    CareRefused,
     CareUnavailable,
     cause,
     client,
@@ -666,13 +670,14 @@ def _order_labels(device, order_ids):
     return labels
 
 
-def _order_ids(device, discovery_cache=None):
+def _order_rows(device, discovery_cache=None):
+    """Order ID -> its CARE list row fingerprint, or None for an order no longer listed."""
     # Only discovery is shared within a worker pass. Device-specific authority
     # and native confirmation still fetch the current order, panel and tube.
     care = scoped(device.gateway.facility_id)
     cache = discovery_cache if discovery_cache is not None else {}
     slugs = activity_slugs(device)
-    discovered: set[str] = set()
+    discovered: dict[str, str | None] = {}
     for slug in [None] if slugs is None else sorted(set(slugs)):
         key = (device.gateway.tenant, care.facility, slug)
         if key not in cache:
@@ -686,7 +691,11 @@ def _order_ids(device, discovery_cache=None):
         .values_list("service_request_id", flat=True)
         .distinct()
     )
-    return sorted(discovered.union(str(pk) for pk in pending))
+    return {str(pk): None for pk in pending} | discovered
+
+
+def _order_ids(device, discovery_cache=None):
+    return sorted(_order_rows(device, discovery_cache))
 
 
 def may_post(device, test_copy=False):
@@ -709,7 +718,7 @@ def _sync_label(device, label, test_copy=False, hints=()):
     if status in UNCONFIRMED:
         # A permission failure, conflict or mismatched scope is not evidence of
         # cancellation. Keep prior history, deny this dispatch, retry discovery.
-        raise CareUnavailable(LOOKUP[status])
+        raise (CareRefused if status == "refused" else CareUnavailable)(LOOKUP[status])
     seen = set().union(*(_project(device, *p) for p in pairs if p))
     previous = Assignment.objects.filter(device=device, parent=None, accession=label)
     for item in previous:
@@ -740,61 +749,144 @@ def refresh_for_lease(device):
     return None
 
 
+def _seconds(name, default):
+    return float(os.environ.get(name) or default)
+
+
+def _clock():
+    return time.time()
+
+
+def takes_worklist(device):
+    return bool({"push", "query"}.intersection(device.capabilities))
+
+
+def _local_token(device):
+    """Changes when a local approval or mapping could change this device's work."""
+    bindings = device.activity_bindings.aggregate(
+        n=Count("pk"),
+        live=Count("pk", filter=Q(retired_at__isnull=True)),
+        at=Max("created_at"),
+    )
+    mappings = Mapping.objects.filter(device=device).aggregate(
+        n=Count("pk"), at=Max("created_at")
+    )
+    return str(
+        [
+            device.activity_revision,
+            device.mode,
+            sorted(device.ignored_codes),
+            bindings,
+            mappings,
+        ]
+    )
+
+
 def reconcile_page(device, discovery_cache=None):
+    """Re-read new or changed CARE orders for an analyzer that takes a worklist.
+
+    Returns False while CARE calls for this device are backed off.
+    """
     with transaction.atomic():
         device = Device.objects.select_for_update(no_key=True).get(pk=device.pk)
         if not active(device) or device.gateway.revoked:
-            return
+            return None
         expire_attempts(device)
+    if not takes_worklist(device):
+        # Results are matched on arrival and held ones retried with back-off; no sweep needed.
+        return None
+    cursor, _ = ScanCursor.objects.get_or_create(device=device)
+    state = cursor.state
+    now = _clock()
+    if now < state.get("backoff_until", 0):
+        return False
+    token = _local_token(device)
+    if state.get("local") != token:
+        state = {"local": token}
+    read = state.setdefault("read", {})
     # Keep discovery outside the device lock. Several collected orders can
     # reach a push bench in one cycle, while a bounded batch lets pending
     # receipts and slower devices receive their turn. Each label commits alone.
-    order_ids = _order_ids(device, discovery_cache)
-    cursor, _ = ScanCursor.objects.get_or_create(device=device)
-    if not order_ids:
-        cursor.next_offset = 0
-        cursor.completed_at = timezone.now()
-        cursor.save(update_fields=["next_offset", "completed_at"])
-        return
-    start = cursor.next_offset % len(order_ids)
-    for index in range(start, min(len(order_ids), start + 4)):
-        order_id = order_ids[index]
-        # This external order UUID identifies a persistent exception without
-        # logging patient identifiers or exposing the body of a CARE error.
-        prefix = f"Could not confirm CARE order {order_id}"
-        problem = Issue.objects.filter(
-            device=device,
-            code="order_sync_failed",
-            detail__startswith=prefix,
-            open=True,
+    try:
+        if now - state.get("listed_at", 0) >= _seconds(
+            "LABCONNECT_ORDER_LIST_SECONDS", 60
+        ):
+            rows = _order_rows(device, discovery_cache)
+            # CARE does not change an order's row when a tube is collected, so
+            # unchanged orders are still re-read now and then to find new tubes.
+            fresh = now - _seconds("LABCONNECT_ORDER_REFRESH_SECONDS", 300)
+            state["read"] = read = {k: v for k, v in read.items() if k in rows}
+            state["rows"] = rows
+            state["due"] = [
+                order_id
+                for order_id, row in sorted(rows.items())
+                if order_id not in read
+                or read[order_id][0] != row
+                or read[order_id][1] < fresh
+            ]
+            state["listed_at"] = now
+        due = state.get("due", [])
+        for order_id in list(due[:4]):
+            if _read_order(device, order_id):
+                read[order_id] = [state["rows"].get(order_id), now]
+            due.remove(order_id)
+    except (CareRefused, CareDown):
+        failures = state.get("failures", 0) + 1
+        state.update(
+            failures=failures, backoff_until=now + min(600, 15 * 2 ** (failures - 1))
         )
-        try:
-            for label in sorted(_order_labels(device, [order_id])):
-                _sync_label(device, label, hints=[order_id])
-        except Exception as error:
-            if isinstance(error, SharedSampleId):
-                Issue.objects.get_or_create(device=device, **error.issue)
-            else:
-                log.warning(
-                    "CARE order sync failed: %s",
-                    type(error).__name__,
-                    exc_info=not isinstance(error, CareUnavailable),
-                )
-            detail = f"{prefix}: {cause(error)} The worker will retry."[:500]
-            if not problem.update(detail=detail):
-                Issue.objects.create(
-                    device=device, code="order_sync_failed", detail=detail, open=True
-                )
-        else:
-            problem.update(
-                open=False, resolution="CARE order synchronization recovered."
-            )
-        # A failed order is revisited next sweep. No eligibility or canceled
-        # status is inferred from a failed read.
-        cursor.next_offset = (index + 1) % len(order_ids)
-        if cursor.next_offset == 0:
+        raise
+    else:
+        state.pop("failures", None)
+        state.pop("backoff_until", None)
+        if (
+            not due
+            and "listed_at" in state
+            and state.get("completed", 0) < state["listed_at"]
+        ):
+            state["completed"] = now
             cursor.completed_at = timezone.now()
-        cursor.save(update_fields=["next_offset", "completed_at"])
+        return True
+    finally:
+        cursor.state = state
+        cursor.save(update_fields=["state", "completed_at"])
+
+
+def _read_order(device, order_id):
+    # This external order UUID identifies a persistent exception without
+    # logging patient identifiers or exposing the body of a CARE error.
+    prefix = f"Could not confirm CARE order {order_id}"
+    problem = Issue.objects.filter(
+        device=device,
+        code="order_sync_failed",
+        detail__startswith=prefix,
+        open=True,
+    )
+    try:
+        for label in sorted(_order_labels(device, [order_id])):
+            _sync_label(device, label, hints=[order_id])
+    except (CareRefused, CareDown):
+        # The whole device backs off; one work_sync_failed issue says why.
+        raise
+    except Exception as error:
+        if isinstance(error, SharedSampleId):
+            Issue.objects.get_or_create(device=device, **error.issue)
+        else:
+            log.warning(
+                "CARE order sync failed: %s",
+                type(error).__name__,
+                exc_info=not isinstance(error, CareUnavailable),
+            )
+        detail = f"{prefix}: {cause(error)} The worker will retry."[:500]
+        if not problem.update(detail=detail):
+            Issue.objects.create(
+                device=device, code="order_sync_failed", detail=detail, open=True
+            )
+        # Not recorded as read, so the next listing reads it again. No
+        # eligibility or canceled status is inferred from a failed read.
+        return False
+    problem.update(open=False, resolution="CARE order synchronization recovered.")
+    return True
 
 
 def dashboard_clinical_links(facility_id):
