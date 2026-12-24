@@ -22,6 +22,7 @@ def notices(go_bin):
         "go.bug.st/serial",
         "golang.org/x/sys",
         "github.com/creack/goselect",
+        "fyne.io/systray",
     ]
     for name, path in [("The Go Project", goroot)] + [
         (go("list", "-m", name), Path(go("list", "-m", "-f", "{{.Dir}}", name)))
@@ -52,7 +53,10 @@ def main():
                 ]
             )
         else:
-            files.append(ROOT / "deploy/agent/install-windows.ps1")
+            files += [
+                ROOT / "deploy/agent/install-windows.ps1",
+                DIST / "labconnect-tray.exe",
+            ]
         updates = ROOT / "deploy/updates"
         scheduler = "enable-linux.sh" if os_name == "linux" else "enable-windows.ps1"
         update_files = [

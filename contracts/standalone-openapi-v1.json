@@ -9175,6 +9175,49 @@
           "Service"
         ]
       }
+    },
+    "/health/status/": {
+      "get": {
+        "operationId": "standalone-health-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "care_reachable": true,
+                  "held_samples": 0,
+                  "worker_running": true
+                },
+                "schema": {
+                  "properties": {
+                    "care_reachable": {
+                      "type": "boolean"
+                    },
+                    "held_samples": {
+                      "type": "integer"
+                    },
+                    "worker_running": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "worker_running",
+                    "care_reachable",
+                    "held_samples"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Counts and booleans only, for the lab PC status icon."
+          }
+        },
+        "security": [],
+        "summary": "Read whether the worker runs, CARE answers and samples are held.",
+        "tags": [
+          "Service"
+        ]
+      }
     }
   }
 }
