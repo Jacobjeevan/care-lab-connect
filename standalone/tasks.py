@@ -100,10 +100,10 @@ def reconcile():
                 # The receipt is pending again; the normal pending retry takes over.
                 _failed("Retrying a held result", exc)
         try:
-            reconcile_page(device, discovery_cache)
-            Issue.objects.filter(
-                device=device, code="work_sync_failed", open=True
-            ).update(open=False, resolution="CARE synchronization recovered.")
+            if reconcile_page(device, discovery_cache) is not False:
+                Issue.objects.filter(
+                    device=device, code="work_sync_failed", open=True
+                ).update(open=False, resolution="CARE synchronization recovered.")
         except Exception as exc:
             _failed("Order synchronization", exc)
             Issue.objects.get_or_create(
@@ -111,7 +111,7 @@ def reconcile():
                 code="work_sync_failed",
                 open=True,
                 defaults={
-                    "detail": f"Order synchronization pending: {cause(exc)} The worker will retry."[
+                    "detail": f"Order synchronization pending: {cause(exc)} The worker will retry, waiting longer after each failure (up to 10 minutes)."[
                         :500
                     ]
                 },

@@ -150,3 +150,5 @@ class ScanCursor(models.Model):
     device = models.OneToOneField("standalone.Device", on_delete=models.CASCADE)
     next_offset = models.PositiveIntegerField(default=0)
     completed_at = models.DateTimeField(null=True)
+    # The worker's order sweep: last listing, rows read, back-off.
+    state = models.JSONField(default=dict)

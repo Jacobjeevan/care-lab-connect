@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections import Counter
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -13,7 +14,9 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITransactionTestCase
 
+from labconnect.protocol import get_profile
 from standalone.care_api import LOOKUP, Care, CareUnavailable, Credentials
+from standalone.clinical import scoped as real_scoped
 from standalone.clinical_models import SourceAnalyte
 from standalone.clinical_results import (
     NeedsReview,
@@ -154,17 +157,30 @@ class ClinicalTransportTests(SimpleTestCase):
         care.credentials.access = "A"
         order = str(uuid4())
         path = care.core + "service_request/" + order + "/"
+        refused = response(403, {})
+        refused._content = f"<html>Blocked {order} SYNTH-12345 by WAF</html>".encode()
+        refused.headers.update({"Server": "nginx", "Content-Type": "text/html"})
         with (
-            patch.object(care.session, "request", return_value=response(403, {})),
+            patch("standalone.care_api._refusals_logged", {}),
+            patch.object(care.session, "request", return_value=refused),
             self.assertLogs("standalone.care_api", "WARNING") as logs,
-            self.assertRaises(CareUnavailable) as failed,
         ):
-            care.request("GET", path)
+            for _ in range(2):
+                with self.assertRaises(CareUnavailable) as failed:
+                    care.request("GET", path)
         self.assertIn("HTTP 403", str(failed.exception.detail))
-        self.assertIn(
-            "GET facility/{id}/service_request/{id}/: HTTP 403", logs.output[0]
+        # Who answered is logged once per window, without IDs or sample IDs.
+        self.assertEqual(
+            logs.output[0],
+            "WARNING:standalone.care_api:CARE GET facility/{id}/service_request/{id}/ "
+            "answered 403: server='nginx' via=None content-type='text/html' "
+            "body='<html>Blocked {id} {n} by WAF</html>'",
         )
-        self.assertNotIn(order, logs.output[0])
+        self.assertEqual(len(logs.output), 3)
+        self.assertIn(
+            "GET facility/{id}/service_request/{id}/: HTTP 403", logs.output[1]
+        )
+        self.assertNotIn(order, "".join(logs.output))
         with (
             patch.object(care.session, "request", side_effect=requests.ReadTimeout()),
             self.assertLogs("standalone.care_api", "WARNING") as logs,
@@ -472,7 +488,7 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             },
         }
         self.reports: list[dict[str, Any]] = []
-        definitions = {
+        self.definitions = definitions = {
             d["slug"]: d for d in self.panel["observation_result_requirements"]
         }
         remote = self.remote
@@ -598,6 +614,41 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         )
         work = Assignment.objects.get(device=self.device)
         self.assertEqual(work.status, "completed")
+
+    def test_one_cbc_result_reads_each_care_resource_once(self):
+        units = {a["code"]: a["unit"] for a in get_profile("adx-heme-340-v1")["assays"]}
+        tests = {
+            code: self.observation(code, "urn-" + code, unit)
+            for code, unit in units.items()
+        }
+        self.panel["observation_result_requirements"] = list(tests.values())
+        self.definitions.update({d["slug"]: d for d in tests.values()})
+        chosen = self.selection(
+            self.panel,
+            overrides=[
+                {"definition_id": d["id"], "source_code": code}
+                for code, d in tests.items()
+            ],
+        )
+        self.assertEqual(self.confirm(chosen).status_code, 200)
+        Device.objects.filter(pk=self.device.pk).update(status="bench_verified")
+        self.device.refresh_from_db()
+        self.remote.reset_mock()
+        # Through the real scoped(), so matching shares one set of reads.
+        with (
+            patch("standalone.clinical.scoped", real_scoped),
+            patch("standalone.clinical_results.scoped", real_scoped),
+            patch("standalone.clinical.client", return_value=self.remote),
+        ):
+            status, _ = self.receive([(code, "1.0", u) for code, u in units.items()])
+        self.assertEqual(status, "processed")
+        calls = Counter(name for name, _, _ in self.remote.method_calls)
+        self.assertEqual(calls.pop("add_observation"), 22)
+        # Each post is read back once; everything else is read once for the result.
+        self.assertEqual(calls.pop("report"), 22 + 1)
+        self.assertEqual(
+            calls, {"label": 1, "panel": 1, "reports": 2, "create_report": 1}
+        )
 
     def test_missing_component_is_held_for_review_and_nothing_is_posted(self):
         values = [

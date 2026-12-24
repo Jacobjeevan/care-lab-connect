@@ -39,7 +39,7 @@ state = Path(os.environ["LC_STATE"])
 PY
     daemon care-proxy python -m tests.standalone_acceptance.proxy
     daemon console python -m gunicorn lc_server.wsgi:application --bind "${LABCONNECT_BIND:-127.0.0.1}:3000" --workers 2 --threads 4 --timeout 45
-    daemon worker python -m django labconnect_worker
+    LABCONNECT_ORDER_LIST_SECONDS="${LABCONNECT_ORDER_LIST_SECONDS:-5}" daemon worker python -m django labconnect_worker
     ;;
   test|schema|acceptance|interactive)
     action="$1"

@@ -20,7 +20,7 @@
         <td data-label="CARE tests">{% for a in d.activities %}{{ a.title|default:a.slug }}{% if not forloop.last %}, {% endif %}{% empty %}None selected{% endfor %}</td>
         <td data-label="Workflow">{{ d.mode|status_label }}</td>
         <td data-label="Status"><div><span class="badge {{ d.automation.state|status_tone }}">{{ d.automation.state|status_label }}</span>{% if d.open_issues %}<small>{{ d.open_issues }} open problem{{ d.open_issues|pluralize }}</small>{% endif %}</div></td>
-        <td data-label="Last full sync with CARE">{% if d.automation.last_full_sync_at %}{{ d.automation.last_full_sync_at|display_time }}{% else %}No completed sync{% endif %}</td>
+        <td data-label="Last full sync with CARE">{% if "push" not in d.capabilities and "query" not in d.capabilities %}Not needed: results are matched as they arrive{% elif d.automation.last_full_sync_at %}{{ d.automation.last_full_sync_at|display_time }}{% else %}No completed sync{% endif %}</td>
       </tr>{% endfor %}</tbody>
     </table></div>
     {% else %}

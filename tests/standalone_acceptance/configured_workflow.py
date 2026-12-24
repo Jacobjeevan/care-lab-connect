@@ -164,11 +164,13 @@ def verify_configured_workflow(bench):
             "Unselected result did not reach review",
             65,
         )
+        # A results-only machine has no order sweep; its results match on arrival.
+        worklist_ids = [bench.devices["cbc"], bench.devices["cbc_auto"]]
         wait(
             lambda: ScanCursor.objects.filter(
-                device_id__in=device_ids, completed_at__gt=start
+                device_id__in=worklist_ids, completed_at__gt=start
             ).count()
-            == len(device_ids),
+            == len(worklist_ids),
             "Not all machines completed a discovery sweep",
             150,
         )
@@ -232,7 +234,7 @@ def verify_configured_workflow(bench):
             ),
             "clinician_verified_stock_report": verified["status"],
             "operator_http_requests": len(api_calls),
-            "machines_with_completed_discovery_sweep": len(device_ids),
+            "machines_with_completed_discovery_sweep": len(worklist_ids),
         }
     finally:
         bench.api.session.hooks["response"].remove(observe)

@@ -21,6 +21,7 @@ from .clinical import (
     may_post,
     observation_matches,
     scoped,
+    shared_reads,
     specimen_matches,
     sync_device,
     tubes_for,
@@ -791,7 +792,7 @@ def process_receipt(receipt_id):
             receipt.save(update_fields=["status"])
             return receipt.status
         # Serialize identity checks across receipts from the same device/run.
-        with serial(f"run/{receipt.device_id}/{parsed['run_id']}"):
+        with serial(f"run/{receipt.device_id}/{parsed['run_id']}"), shared_reads():
             return _process(receipt, parsed)
 
 
