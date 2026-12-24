@@ -130,6 +130,10 @@ class DeviceInput(Input):
                 "Directions are incompatible with this profile and mode."
             )
         con = attrs["connection"]
+        if profile["transport"] not in {"serial-astm", "tcp-mllp", "tcp-astm"}:
+            raise s.ValidationError(
+                "The gateway cannot carry this profile's transport yet."
+            )
         if profile["transport"] == "serial-astm":
             if (
                 set(con) != {"transport", "port", "baud"}
@@ -146,7 +150,8 @@ class DeviceInput(Input):
             if (
                 not required.issubset(con)
                 or set(con) - {"listen", "peer_ip", "transport", "push_address"}
-                or con["transport"] != "mllp"
+                or con["transport"]
+                != {"tcp-mllp": "mllp", "tcp-astm": "astm-tcp"}[profile["transport"]]
             ):
                 raise s.ValidationError(
                     "Check MLLP listener, peer address and push destination."

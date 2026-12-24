@@ -1,8 +1,9 @@
 """Driver registry: one module per protocol family, looked up by a profile's "driver".
 
 To add a family, add a module to this package with a ``Driver`` subclass decorated with
-``@register``. Nothing else in the parser changes. Models within a family differ only in
-their profile (codes, fields, ``driver_config``), never in code.
+``@register``. Nothing else in the parser changes. Models within a family differ in their
+profile (codes, fields, ``driver_config``); a model whose messages differ in shape gets a
+small subclass of the family's base driver (see hl7_231.py).
 """
 
 import importlib

@@ -36,10 +36,39 @@
       "type": "object",
       "description": "Settings for this model within its driver family; the driver validates them."
     },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the gateway on the lab PC talks to this model. Absent: the gateway cannot serve it yet.",
+      "properties": {
+        "handler": {
+          "enum": [
+            "hl7-2.3.1",
+            "hl7-2.5.1",
+            "astm"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Model behaviours the handler switches on: long-msa (MSA with text and error code 0), qry-q02-not-found (answer QRY^Q02 with QAK NF).",
+          "items": {
+            "enum": [
+              "long-msa",
+              "qry-q02-not-found"
+            ]
+          }
+        }
+      },
+      "required": [
+        "handler"
+      ]
+    },
     "transport": {
       "enum": [
         "tcp-mllp",
-        "serial-astm"
+        "serial-astm",
+        "tcp-astm"
       ]
     },
     "device_roles": {
@@ -301,7 +330,7 @@
           },
           "unit": {
             "type": "string",
-            "minLength": 1
+            "description": "Exactly as the analyzer sends it; empty for a qualitative result posted as text."
           },
           "specimen": {
             "type": "string",

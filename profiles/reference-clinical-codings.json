@@ -48,5 +48,31 @@
     "RDW_SD": {"system": "http://loinc.org", "code": "21000-5"},
     "PLT": {"system": "http://loinc.org", "code": "777-3"},
     "MPV": {"system": "http://loinc.org", "code": "32623-1"}
+  },
+  "erba-h560-v1": {
+    "WBC": {"system": "http://loinc.org", "code": "6690-2"},
+    "NEU": {"system": "http://loinc.org", "code": "751-8"},
+    "LYM": {"system": "http://loinc.org", "code": "731-0"},
+    "MON": {"system": "http://loinc.org", "code": "742-7"},
+    "EOS": {"system": "http://loinc.org", "code": "711-2"},
+    "BAS": {"system": "http://loinc.org", "code": "704-7"},
+    "NEU_PER": {"system": "http://loinc.org", "code": "770-8"},
+    "LYM_PER": {"system": "http://loinc.org", "code": "736-9"},
+    "MON_PER": {"system": "http://loinc.org", "code": "5905-5"},
+    "EOS_PER": {"system": "http://loinc.org", "code": "713-8"},
+    "BAS_PER": {"system": "http://loinc.org", "code": "706-2"},
+    "RBC": {"system": "http://loinc.org", "code": "789-8"},
+    "HGB": {"system": "http://loinc.org", "code": "718-7"},
+    "HCT": {"system": "http://loinc.org", "code": "4544-3"},
+    "MCV": {"system": "http://loinc.org", "code": "787-2"},
+    "MCH": {"system": "http://loinc.org", "code": "785-6"},
+    "MCHC": {"system": "http://loinc.org", "code": "786-4"},
+    "RDW_CV": {"system": "http://loinc.org", "code": "788-0"},
+    "RDW_SD": {"system": "http://loinc.org", "code": "21000-5"},
+    "PLT": {"system": "http://loinc.org", "code": "777-3"},
+    "MPV": {"system": "http://loinc.org", "code": "32623-1"},
+    "PDW_SD": {"system": "http://loinc.org", "code": "32207-3"},
+    "PLCR": {"system": "http://loinc.org", "code": "48386-7"},
+    "PLCC": {"system": "http://loinc.org", "code": "34167-7"}
   }
 }

@@ -1,7 +1,8 @@
-"""ADX HL7 v2.3.1 family over MLLP (ADX-HEME-340, ADX-AUTOCHEM-200), per the vendor HL7 interface manuals.
+"""HL7 v2.3.1 results over MLLP: the base driver, and models that speak it.
 
-Shared by the family: MLLP framing, MSH checks, OBX parsing and the ORM^O01/ORR^O02
-worklist. A new model in the family is a profile only.
+The base handles MLLP framing, MSH checks, one OBR with its OBX results, and the
+ORM^O01/ORR^O02 worklist. Codes, units and fields come from the profile. A model whose
+messages differ in shape subclasses ``HL7v231`` (see adx.py, erba.py).
 """
 
 import re
@@ -14,7 +15,7 @@ from . import Driver, register
 CONFIG_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "description": "ADX HL7 v2.3.1 family: where this model puts the sample ID, which OBX are not results, and how it asks for work.",
+    "description": "HL7 v2.3.1: where this model puts the sample ID, which OBX are not results, and how it asks for work.",
     "properties": {
         "sample_field": {"enum": ["OBR-2", "OBR-3"]},
         "specimen": {"type": "string", "minLength": 1},
@@ -24,7 +25,6 @@ CONFIG_SCHEMA = {
             "minProperties": 1,
             "additionalProperties": {"type": "string", "minLength": 1},
         },
-        "kind_field": {"const": "MSH-16"},
         "not_results": {"type": "string", "minLength": 1, "format": "regex"},
         "worklist": {"enum": ["none", "orm-o01"]},
         "order_item": {"type": "string", "minLength": 1},
@@ -49,7 +49,7 @@ CONFIG_SCHEMA = {
 # Per model, in the profile's "driver_config" block
 # and each assay's source_codes: where the sample ID is, which OBX are not results, and
 # the names or codes each assay arrives under (plain "Lymph#" or coded "731-0^LYM#^LN").
-def _adx_model(cfg):
+def _model(cfg):
     codes = {
         alias.upper().replace(" ", ""): a["code"]
         for a in cfg["assays"]
@@ -58,7 +58,7 @@ def _adx_model(cfg):
     return cfg["driver_config"], codes, re.compile(cfg["driver_config"]["not_results"])
 
 
-def _adx_records(wire):
+def _records(wire):
     if (
         not isinstance(wire, bytes)
         or len(wire) > MAX_WIRE
@@ -76,7 +76,7 @@ def _adx_records(wire):
     return [line.split("|") for line in text.split("\r")]
 
 
-def _adx_header(row, kind):
+def _header(row, kind):
     if (
         len(row) < 12
         or row[:2] != ["MSH", "^~\\&"]
@@ -92,7 +92,7 @@ def _field(row, index):
     return row[index].split("^")[0].strip() if len(row) > index else ""
 
 
-def _adxanalyte(row, time, codes):
+def _analyte(row, time, codes):
     row = row + [""] * (15 - len(row))
     key = _field(row, 3).upper().replace(" ", "")
     # shortcut: unknown names are made identifier-safe for review; add them to the profile's source_codes once seen on a bench.
@@ -113,11 +113,7 @@ def _adxanalyte(row, time, codes):
     return analyte(code, raw, unit, row[7], row[8], row[11], obx_time, kind)
 
 
-# MSH-16 on chemistry models (E-LAB manual): 0 sample, 1 calibration, 2 QC.
-KINDS = {"0": "P", "1": "C", "2": "Q"}
-
-
-def _adx_specimen(hl7, obr):
+def _specimen(hl7, obr):
     if "specimen" in hl7:
         return hl7["specimen"]
     name = obr[15].strip().casefold()
@@ -127,68 +123,30 @@ def _adx_specimen(hl7, obr):
     return found[0]
 
 
-def _adx_setpoints(obr, codes, role, tested):
-    # QC and calibration carry no OBX: one value per level in OBR-20 (QC) or OBR-18 (STD response).
-    test = _field(obr, 2)
-    code = codes.get(test.upper()) or "TEST_" + re.sub(r"[^A-Za-z0-9]", "_", test)[:80]
-    values = obr[20 if role == "Q" else 18].split("^")
-    return [
-        analyte(f"{code}_{i}", v.strip(), "", "", "", "F", tested, "NM")
-        for i, v in enumerate(values, 1)
-    ]
-
-
-def _adx_result(cfg, wire):
-    hl7, codes, not_result = _adx_model(cfg)
-    rows = _adx_records(wire)
-    msg, role = _adx_header(rows[0], "ORU^R01")
-    if hl7.get("kind_field") == "MSH-16":
-        head = rows[0] + [""] * 16  # MSH-n is split index n-1
-        if head[15] not in KINDS:
-            raise ProtocolError("unsupported_header")
-        role = KINDS[head[15]]
-    at = [i for i, r in enumerate(rows) if r[0] == "OBR"]
-    if len(at) != 1:
-        raise ProtocolError("invalid_oru_layout")
-    obr = rows[at[0]] + [""] * 21
+def _tested(obr):
     # Short TS forms are legal HL7 but not an exact instant; keep them out of instrument_time.
-    tested = obr[7] if re.fullmatch(r"[0-9]{14}", obr[7]) else ""
-    if hl7.get("kind_field") and role != "P":
-        test = _field(obr, 2)
-        analytes = _adx_setpoints(obr, codes, role, tested)
-        sent = re.sub(r"[^0-9]", "", rows[0][6])
-        kind = "QC" if role == "Q" else "CAL"
-        run_id = f"{kind}-{test}:{tested}" if tested else f"{kind}-{test}"
-        return run(
-            f"{msg}.{sent}" if sent else msg,
-            run_id,
-            f"{kind}-{test}",
-            "QC",
-            role,
-            analytes,
-            "",
-        )
-    accession = _field(obr, int(hl7["sample_field"].removeprefix("OBR-")))
-    analytes = [
-        _adxanalyte(r, tested, codes)
-        for r in rows[at[0] + 1 :]
-        if r[0] == "OBX"
-        and len(r) > 3
-        and r[2] == "NM"
-        and not not_result.search(r[3].upper().replace(" ", ""))
-    ]
-    run_id = f"{accession}:{tested}" if tested else accession
+    return obr[7] if re.fullmatch(r"[0-9]{14}", obr[7]) else ""
+
+
+def _under(rows, at):
+    """Rows under the OBRs at these indexes, up to the next OBR that is not one of them."""
+    mine = False
+    for i, r in enumerate(rows):
+        if r[0] == "OBR":
+            mine = i in at
+        elif mine:
+            yield r
+
+
+def _message_id(msg, msh):
     # MSH-10 is a small counter that can restart; MSH-7 keeps distinct messages distinct.
-    sent = re.sub(r"[^0-9]", "", rows[0][6])
-    message_id = f"{msg}.{sent}" if sent else msg
-    return run(
-        message_id, run_id, accession, _adx_specimen(hl7, obr), role, analytes, ""
-    )
+    sent = re.sub(r"[^0-9]", "", msh[6])
+    return f"{msg}.{sent}" if sent else msg
 
 
-def _adx_query(wire):
-    rows = _adx_records(wire)
-    msg, role = _adx_header(rows[0], "ORM^O01")
+def _query(wire):
+    rows = _records(wire)
+    msg, role = _header(rows[0], "ORM^O01")
     orc = [r for r in rows if r[0] == "ORC"]
     if role != "P" or len(orc) != 1:
         raise ProtocolError("invalid_query_layout")
@@ -196,7 +154,7 @@ def _adx_query(wire):
     return dict(accession=identifier(accession), query_id=msg, message_id=msg)
 
 
-def _adx_query_response(cfg, query, work, status):
+def _query_response(cfg, query, work, status):
     msg = identifier(query["message_id"])
     accession = identifier(query["accession"])
     work_items(cfg, work, accession)  # validates scope and assay qualification
@@ -217,11 +175,11 @@ def _adx_query_response(cfg, query, work, status):
     return out
 
 
-def _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent):
-    if _adx_result(cfg, wire)["sample_kind"] != "patient":
+def _deidentified_copy(driver, cfg, wire, sample_id, control_id, sent):
+    if driver.parse_result(cfg, wire)["sample_kind"] != "patient":
         raise ProtocolError("test_copy_not_patient")
-    hl7, _, not_result = _adx_model(cfg)
-    rows = _adx_records(wire)
+    hl7, _, not_result = _model(cfg)
+    rows = _records(wire)
     # Only MSH, an empty PID, the OBR fields the driver reads and the result OBX survive.
     msh = rows[0] + [""] * 10
     msh[6], msh[9] = sent, identifier(control_id)
@@ -258,31 +216,70 @@ def _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent):
     ]
     segments = [msh[: len(rows[0])], ["PID", "1"], obr, *obx]
     out = b"\x0b" + "\r".join("|".join(r) for r in segments).encode() + b"\r\x1c\r"
-    if _adx_result(cfg, out)["accession"] != sample_id:
+    if driver.parse_result(cfg, out)["accession"] != sample_id:
         raise ProtocolError("test_copy_mismatch")
     return out
 
 
 @register
-class ADXHL7(Driver):
-    name = "adx-hl7-2.3.1"
+class HL7v231(Driver):
+    name = "hl7-2.3.1"
     config_schema = CONFIG_SCHEMA
 
     def check_profile(self, cfg):
         super().check_profile(cfg)
         if any(not a.get("source_codes") for a in cfg["assays"]):
-            raise ProtocolError("adx_assay_without_source_codes")
+            raise ProtocolError("hl7_assay_without_source_codes")
+
+    def role(self, msh, role):
+        """P (sample) or Q (QC) from MSH-11; a model may read it elsewhere."""
+        return role
+
+    def result_obrs(self, rows, role):
+        """Row indexes of the OBRs whose OBX make up this result: exactly one here."""
+        at = [i for i, r in enumerate(rows) if r[0] == "OBR"]
+        if len(at) != 1:
+            raise ProtocolError("invalid_oru_layout")
+        return at
 
     def parse_result(self, cfg, wire):
-        return _adx_result(cfg, wire)
+        hl7, codes, not_result = _model(cfg)
+        rows = _records(wire)
+        msg, role = _header(rows[0], "ORU^R01")
+        role = self.role(rows[0], role)
+        at = self.result_obrs(rows, role)
+        obr = rows[at[0]] + [""] * 21
+        sample = int(hl7["sample_field"].removeprefix("OBR-"))
+        accession = _field(obr, sample)
+        if any(_field(rows[i], sample) != accession for i in at):
+            raise ProtocolError("invalid_oru_layout")
+        tested = _tested(obr)
+        analytes = [
+            _analyte(r, tested, codes)
+            for r in _under(rows, at)
+            if r[0] == "OBX"
+            and len(r) > 3
+            and r[2] == "NM"
+            and not not_result.search(r[3].upper().replace(" ", ""))
+        ]
+        run_id = f"{accession}:{tested}" if tested else accession
+        return run(
+            _message_id(msg, rows[0]),
+            run_id,
+            accession,
+            _specimen(hl7, obr),
+            role,
+            analytes,
+            "",
+        )
 
     def parse_query(self, cfg, wire):
         if cfg["driver_config"]["worklist"] != "orm-o01":
             raise ProtocolError("query_unsupported")
-        return _adx_query(wire)
+        return _query(wire)
 
     def render_query_response(self, cfg, query, work, status):
-        return _adx_query_response(cfg, query, work, status)
+        return _query_response(cfg, query, work, status)
 
     def deidentified_copy(self, cfg, wire, sample_id, control_id, sent):
-        return _adx_deidentified_copy(cfg, wire, sample_id, control_id, sent)
+        return _deidentified_copy(self, cfg, wire, sample_id, control_id, sent)

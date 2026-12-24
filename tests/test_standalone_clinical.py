@@ -23,6 +23,7 @@ from standalone.clinical_results import (
     retry_unknown_tube,
 )
 from standalone.models import Assignment, Device, Issue, Receipt
+from tests.protocol._vectors import QUALITATIVE, qualitative_profile
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -637,3 +638,36 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         )
         # A mapped test is never ignored.
         self.assertEqual(rows, {"WBC": "posted", "MCV": "not_ordered"})
+
+
+class QualitativeValues(SimpleTestCase):
+    """A unitless qualitative result posts as text to a text definition with no unit."""
+
+    def row(self, value, flags=""):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            code="MTB",
+            receipt=SimpleNamespace(profile=QUALITATIVE),
+            mapping=SimpleNamespace(unit="", component_code=""),
+            source=dict(
+                value=value, unit="", flags=flags, comparator="", value_type="text"
+            ),
+        )
+
+    def test_text_posts_and_errors_are_held(self):
+        from standalone.clinical_results import _value
+
+        served = qualitative_profile()
+        served.start()
+        self.addCleanup(served.stop)
+        text = {"permitted_data_type": "string"}
+        self.assertEqual(
+            _value(self.row("MTB DETECTED MEDIUM"), text),
+            {"value": "MTB DETECTED MEDIUM"},
+        )
+        # The driver flags ERROR/INVALID/NO RESULT with A, which the profile does not approve.
+        with self.assertRaises(NeedsReview):
+            _value(self.row("ERROR", "A"), text)
+        with self.assertRaises(NeedsReview):
+            _value(self.row("MTB DETECTED"), {"permitted_data_type": "quantity"})

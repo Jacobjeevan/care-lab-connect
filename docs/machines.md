@@ -14,6 +14,7 @@ Each column describes one instrument operation. **Simulated** means the release 
 | [Athenese-Dx ADX-HEME-340](../profiles/adx-heme-340-v1.json)<br><code>V1.3.1.45 T2</code> | MLLP/TCP | Bench-verified | Draft | No | No | No | No |
 | [OHC Reference CBC](../profiles/cbc-hl7-v1.json)<br><code>sim-1.0</code> | MLLP/TCP | Simulated | Simulated | Simulated | No | No | Simulated |
 | [OHC Reference Chemistry](../profiles/chem-astm-v1.json)<br><code>sim-1.0</code> | ASTM serial | Simulated | No | No | No | No | Simulated |
+| [Transasia Erba Mannheim H560](../profiles/erba-h560-v1.json)<br><code>unknown</code> | MLLP/TCP | Draft | Draft | No | No | No | No |
 
 | Profile | Instrument assay | Specimen | Unit (UCUM) | Reference LOINC |
 | --- | --- | --- | --- | --- |
@@ -71,6 +72,30 @@ Each column describes one instrument operation. **Simulated** means the release 
 | <code>cbc-hl7-v1</code> | <code>PLT</code> | <code>EDTA</code> | <code>10*3/uL</code> | <code>777-3</code> |
 | <code>chem-astm-v1</code> | <code>GLU</code> | <code>SERUM</code> | <code>mg/dL</code> | <code>2345-7</code> |
 | <code>chem-astm-v1</code> | <code>CREA</code> | <code>SERUM</code> | <code>mg/dL</code> | <code>2160-0</code> |
+| <code>erba-h560-v1</code> | <code>WBC</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>6690-2</code> |
+| <code>erba-h560-v1</code> | <code>NEU</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>751-8</code> |
+| <code>erba-h560-v1</code> | <code>LYM</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>731-0</code> |
+| <code>erba-h560-v1</code> | <code>MON</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>742-7</code> |
+| <code>erba-h560-v1</code> | <code>EOS</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>711-2</code> |
+| <code>erba-h560-v1</code> | <code>BAS</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>704-7</code> |
+| <code>erba-h560-v1</code> | <code>NEU_PER</code> | <code>LP15247-7</code> | <code>%</code> | <code>770-8</code> |
+| <code>erba-h560-v1</code> | <code>LYM_PER</code> | <code>LP15247-7</code> | <code>%</code> | <code>736-9</code> |
+| <code>erba-h560-v1</code> | <code>MON_PER</code> | <code>LP15247-7</code> | <code>%</code> | <code>5905-5</code> |
+| <code>erba-h560-v1</code> | <code>EOS_PER</code> | <code>LP15247-7</code> | <code>%</code> | <code>713-8</code> |
+| <code>erba-h560-v1</code> | <code>BAS_PER</code> | <code>LP15247-7</code> | <code>%</code> | <code>706-2</code> |
+| <code>erba-h560-v1</code> | <code>RBC</code> | <code>LP15247-7</code> | <code>10*12/L</code> | <code>789-8</code> |
+| <code>erba-h560-v1</code> | <code>HGB</code> | <code>LP15247-7</code> | <code>g/dL</code> | <code>718-7</code> |
+| <code>erba-h560-v1</code> | <code>HCT</code> | <code>LP15247-7</code> | <code>%</code> | <code>4544-3</code> |
+| <code>erba-h560-v1</code> | <code>MCV</code> | <code>LP15247-7</code> | <code>fL</code> | <code>787-2</code> |
+| <code>erba-h560-v1</code> | <code>MCH</code> | <code>LP15247-7</code> | <code>pg</code> | <code>785-6</code> |
+| <code>erba-h560-v1</code> | <code>MCHC</code> | <code>LP15247-7</code> | <code>g/dL</code> | <code>786-4</code> |
+| <code>erba-h560-v1</code> | <code>RDW_CV</code> | <code>LP15247-7</code> | <code>%</code> | <code>788-0</code> |
+| <code>erba-h560-v1</code> | <code>RDW_SD</code> | <code>LP15247-7</code> | <code>fL</code> | <code>21000-5</code> |
+| <code>erba-h560-v1</code> | <code>PLT</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>777-3</code> |
+| <code>erba-h560-v1</code> | <code>MPV</code> | <code>LP15247-7</code> | <code>fL</code> | <code>32623-1</code> |
+| <code>erba-h560-v1</code> | <code>PCT</code> | <code>LP15247-7</code> | <code>%</code> | — |
+| <code>erba-h560-v1</code> | <code>PLCR</code> | <code>LP15247-7</code> | <code>%</code> | <code>48386-7</code> |
+| <code>erba-h560-v1</code> | <code>PLCC</code> | <code>LP15247-7</code> | <code>10*9/L</code> | <code>34167-7</code> |
 
 <!-- END PROFILE INDEX -->
 

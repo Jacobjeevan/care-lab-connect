@@ -51,8 +51,16 @@ def validate_site(config):
     ):
         raise ProtocolError("unqualified_site_direction")
     con = config["connection"]
-    transport = {"tcp-mllp": "mllp", "serial-astm": "astm-serial"}[profile["transport"]]
-    if con["transport"] != transport or ("push" in caps) != ("push_address" in con):
+    transport = {
+        "tcp-mllp": "mllp",
+        "serial-astm": "astm-serial",
+        "tcp-astm": "astm-tcp",
+    }.get(profile["transport"])
+    if (
+        transport is None
+        or con["transport"] != transport
+        or ("push" in caps) != ("push_address" in con)
+    ):
         raise ProtocolError("profile_connection_mismatch")
     if "activities" in config:
         selected = config["activities"]

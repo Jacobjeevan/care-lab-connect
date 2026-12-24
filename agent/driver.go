@@ -7,8 +7,9 @@ import (
 )
 
 // A driver serves one protocol family on the gateway. Each family lives in its own file and
-// registers its profile IDs from init(). The shared code (listener, serial loop, custody,
-// uploads, push) looks the family up here and never switches on profile IDs.
+// registers its handler name from init(); a profile names its handler and model options in
+// its "gateway" block, which the server sends with each device. Nothing here switches on
+// profile IDs, so a new model on a known handler needs no gateway release.
 type driver interface {
 	// check validates a device binding for this family.
 	check(d device) error
@@ -34,16 +35,44 @@ type heartbeater interface {
 
 var drivers = map[string]driver{}
 
-func register(g driver, profiles ...string) {
-	for _, p := range profiles {
-		if _, taken := drivers[p]; taken {
-			panic(fmt.Sprintf("profile %s registered twice", p))
-		}
-		drivers[p] = g
+// gateway is the profile's "gateway" block: the handler and the model options it switches on.
+type gateway struct {
+	Handler string   `json:"handler"`
+	Options []string `json:"options"`
+}
+
+func register(g driver, handler string) {
+	if _, taken := drivers[handler]; taken {
+		panic(fmt.Sprintf("handler %s registered twice", handler))
 	}
+	drivers[handler] = g
 }
 
 func (d device) driver() (driver, bool) {
-	g, ok := drivers[d.Profile]
+	g, ok := drivers[d.Gateway.Handler]
 	return g, ok
+}
+
+func (d device) option(o string) bool {
+	for _, x := range d.Gateway.Options {
+		if x == o {
+			return true
+		}
+	}
+	return false
+}
+
+// optionsWithin refuses options this gateway does not know for the handler, so an older
+// gateway never serves a model whose behaviour it cannot follow.
+func (d device) optionsWithin(known ...string) bool {
+	for _, x := range d.Gateway.Options {
+		found := false
+		for _, k := range known {
+			found = found || x == k
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

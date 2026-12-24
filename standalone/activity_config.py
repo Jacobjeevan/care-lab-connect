@@ -334,15 +334,18 @@ def _observation(
     if override == MANUAL:
         row.update(status="manual", source_code=MANUAL)
         return row
+    kind = target.get("permitted_data_type")
+    # Qualitative results (e.g. "MTB DETECTED") post as text, matched only to unitless assays.
+    measured = kind == "quantity" and unit_system == "http://unitsofmeasure.org"
+    qualitative = kind in {"string", "text"} and not unit
     if (
         (definition.get("facility") or {}).get("id") != str(device.gateway.facility_id)
         or definition.get("status") != "active"
-        or target.get("permitted_data_type") != "quantity"
-        or unit_system != "http://unitsofmeasure.org"
+        or not (measured or qualitative)
     ):
         row.update(
             status="conflict",
-            reason="An active facility quantity definition with a UCUM unit is required.",
+            reason="An active facility definition is required: a quantity with a UCUM unit, or text with no unit.",
         )
         return row
     if part and {"push", "query"}.intersection(device.capabilities):

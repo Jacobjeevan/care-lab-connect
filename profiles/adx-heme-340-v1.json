@@ -5,7 +5,10 @@
   "firmware": "V1.3.1.45 T2",
   "source": "ADX Auto Hematology Analyzer HL7 Interface User's Manual (HL7 v2.3.1, network port)",
   "source_timezone": "+05:30",
-  "driver": "adx-hl7-2.3.1",
+  "driver": "adx-heme-340",
+  "gateway": {
+    "handler": "hl7-2.3.1"
+  },
   "transport": "tcp-mllp",
   "device_roles": [
     "tcp-client"
