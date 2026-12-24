@@ -18,8 +18,9 @@
   {% if case.disposition == "review" %}
     <form class="stack" method="post" action="{{ section_url }}#case-preview">{% csrf_token %}
       <input type="hidden" name="action" value="case-decision"><input type="hidden" name="analyte_id" value="{{ case.id }}"><input type="hidden" name="preview" value="{{ case.preview }}">
+      {% if not case.can_reprocess and case.reprocess_blocked %}<p class="muted" id="reprocess-blocked">Reprocess isn't available: {{ case.reprocess_blocked }}</p>{% endif %}
       <label class="field">Review decision
-        <select name="decision" required>
+        <select name="decision" required{% if not case.can_reprocess and case.reprocess_blocked %} aria-describedby="reprocess-blocked"{% endif %}>
           <option value="">Choose decision</option>
           {% if case.can_reprocess %}<option value="reprocess">Reprocess using the previewed test match</option>{% endif %}
           <option value="document_amendment">Document the laboratory amendment</option>

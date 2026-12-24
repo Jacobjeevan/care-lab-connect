@@ -30,6 +30,7 @@ CLINICAL_ROLES = {
     "cases": "review",
     "samples": "review",
     "samples/{device_id}": "review",
+    "samples/{device_id}/retry": "review",
     "decision": "review",
     "provenance": "read",
     "tube": "read",
@@ -740,6 +741,35 @@ def build():
     schemas, new_paths = auth_paths()
     new_paths.update(catalogs())
     new_paths.update(activity_paths())
+    new_paths[FACILITY + "clinical/samples/{device_id}/retry/"] = {
+        "post": {
+            "operationId": "standalone-clinical-sample-retry",
+            "summary": "Look up every held result of one sample in CARE again and post those that now match.",
+            "parameters": [
+                {"in": "path", "name": key, "required": True, "schema": UUID_FIELD}
+                for key in ("facility_id", "device_id")
+            ],
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": ref("TubeScan"),
+                        "example": {"accession": "SAMPLE0001"},
+                    }
+                },
+            },
+            "responses": {
+                "200": json_response(
+                    "Counts of the sample's held results now posted and still held.",
+                    obj({"posted": {"type": "integer"}, "held": {"type": "integer"}}),
+                    {"posted": 4, "held": 18},
+                ),
+                "409": error_response(
+                    "Nothing is held, the analyzer is not posting, or a retry is running."
+                ),
+            },
+        }
+    }
     new_paths["/health/"] = {
         "get": {
             "operationId": "standalone-health",

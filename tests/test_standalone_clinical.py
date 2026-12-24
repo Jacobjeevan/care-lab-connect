@@ -1,5 +1,6 @@
 """Stock HTTP and crash-recovery invariants independent of a live CARE installation."""
 
+import hashlib
 import json
 import os
 from collections import Counter
@@ -10,9 +11,11 @@ from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 import requests
+from django.contrib.auth.models import Group
+from django.db import connections
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
-from rest_framework.test import APITransactionTestCase
+from rest_framework.test import APIClient, APITransactionTestCase
 
 from labconnect.protocol import get_profile
 from standalone.care_api import LOOKUP, Care, CareUnavailable, Credentials
@@ -25,7 +28,8 @@ from standalone.clinical_results import (
     process_receipt,
     retry_unknown_tube,
 )
-from standalone.models import Assignment, Device, Issue, Receipt
+from standalone.models import Assignment, Audit, Device, Issue, Receipt
+from standalone.operators import role_names
 from standalone.tasks import reconcile
 from tests.protocol._vectors import QUALITATIVE, qualitative_profile
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
@@ -740,6 +744,106 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
         ):
             reconcile()
         self.assertIn("Retrying a held result failed: RuntimeError", logs.output[0])
+
+    def hold_short_label(self, values):
+        self.actor.groups.add(
+            Group.objects.get_or_create(name=role_names()["review"])[0]
+        )
+        found = self.remote.label.side_effect
+        self.remote.label.side_effect = lambda code: ("short", None)
+        status, receipt = self.receive(values)
+        self.assertEqual(status, "review")
+        receipt.refresh_from_db()
+        # Not a reason the worker retries on its own.
+        self.assertNotIn("tube_retries", receipt.metadata)
+        self.remote.label.side_effect = found
+        return receipt
+
+    def retry(self, client=None):
+        with patch("standalone.models.parse_result", return_value=self.parsed):
+            return (client or self.client).post(
+                self.base + f"clinical/samples/{self.device.pk}/retry/",
+                {"accession": "1960"},
+                format="json",
+            )
+
+    def test_retry_sample_posts_what_now_matches_and_keeps_the_rest_held(self):
+        values = [("WBC", "10.7", "10*9/L")] + [
+            (assay, "1.0", unit) for _, _, assay, unit in self.PARTS if assay != "GRAN"
+        ]
+        receipt = self.hold_short_label(values)
+        Receipt.objects.filter(pk=receipt.pk).update(
+            received_at=timezone.now() - timedelta(hours=25)
+        )
+        response = self.retry()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"posted": 1, "held": len(values) - 1})
+        self.assertEqual(self.remote.add_observation.call_count, 1)
+        self.assertEqual(
+            SourceAnalyte.objects.get(receipt=receipt, code="WBC").disposition,
+            "posted",
+        )
+        self.assertFalse(
+            Issue.objects.filter(receipt=receipt, detail=LOOKUP["short"], open=True)
+        )
+        audit = Audit.objects.get(action="clinical.retry_sample")
+        self.assertEqual(audit.actor, self.actor)
+        self.assertEqual(
+            audit.details,
+            {"accession": "1960", "tried": len(values), "posted": 1, "held": 5},
+        )
+
+        # A repeat touches nothing already posted.
+        self.assertEqual(self.retry().data, {"posted": 0, "held": len(values) - 1})
+        self.assertEqual(self.remote.add_observation.call_count, 1)
+
+    def test_retry_sample_refuses_while_one_is_running(self):
+        self.hold_short_label([("WBC", "10.7", "10*9/L")])
+        key = f"sample/{self.device.pk}/1960"
+        other = connections.create_connection("default")
+        try:
+            with other.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_lock(%s)",
+                    [
+                        int.from_bytes(
+                            hashlib.sha256(key.encode()).digest()[:8],
+                            "big",
+                            signed=True,
+                        )
+                    ],
+                )
+            response = self.retry()
+        finally:
+            other.close()
+        self.assertEqual(response.status_code, 409)
+        self.remote.add_observation.assert_not_called()
+        self.assertEqual(self.retry().data, {"posted": 1, "held": 0})
+
+    def test_retry_sample_needs_review_permission_and_csrf(self):
+        self.hold_short_label([("WBC", "10.7", "10*9/L")])
+        self.actor.groups.set(
+            [Group.objects.get_or_create(name=role_names()["read"])[0]]
+        )
+        self.assertEqual(self.retry().status_code, 403)
+        self.actor.groups.set(
+            [Group.objects.get_or_create(name=role_names()["review"])[0]]
+        )
+        browser = APIClient(enforce_csrf_checks=True)
+        browser.force_login(self.actor)
+        self.assertEqual(self.retry(browser).status_code, 403)
+        self.remote.add_observation.assert_not_called()
+        self.assertEqual(self.retry().status_code, 200)
+        self.assertEqual(self.remote.add_observation.call_count, 1)
+
+    def test_preview_says_why_reprocess_is_unavailable(self):
+        receipt = self.hold_short_label([("WBC", "10.7", "10*9/L")])
+        self.remote.label.side_effect = lambda code: ("absent", None)
+        row = SourceAnalyte.objects.get(receipt=receipt)
+        with patch("standalone.models.parse_result", return_value=self.parsed):
+            case = self.client.get(self.base + f"clinical/cases/{row.pk}/").data
+        self.assertFalse(case["can_reprocess"])
+        self.assertEqual(case["reprocess_blocked"], LOOKUP["absent"])
 
     def test_ignored_unmapped_test_is_kept_as_an_analyzer_record(self):
         url = self.base + f"devices/{self.device.pk}/ignore/"
