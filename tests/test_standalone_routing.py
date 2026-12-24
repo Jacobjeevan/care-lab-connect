@@ -23,10 +23,11 @@ from standalone.models import (
     Issue,
     Mapping,
 )
+from standalone.tasks import reconcile
 
 
 @override_settings(LABCONNECT_DEMO=True, LABCONNECT_TENANT="activity-route")
-class WorkerRoutingTests(TestCase):
+class RoutingCase(TestCase):
     def setUp(self):
         self.facility, self.patient, self.encounter = (str(uuid4()) for _ in range(3))
         self.location = str(uuid4())
@@ -38,6 +39,9 @@ class WorkerRoutingTests(TestCase):
                     "CARE_LOCATION_IDS": self.location,
                     "CARE_ENCOUNTER_IDS_FILE": "",
                     "CARE_LOCATION_IDS_FILE": "",
+                    # These tests drive one full sweep per call.
+                    "LABCONNECT_ORDER_LIST_SECONDS": "0",
+                    "LABCONNECT_ORDER_REFRESH_SECONDS": "0",
                 },
             )
         )
@@ -103,7 +107,7 @@ class WorkerRoutingTests(TestCase):
 
         self.care.label.side_effect = lookup
         self.care.discovery.side_effect = lambda slugs: {
-            key
+            key: f"{order['modified_date']} {order['status']}"
             for key, (order, _) in self.orders.items()
             if slugs is None or order["activity_definition"]["slug"] in slugs
         }
@@ -176,6 +180,8 @@ class WorkerRoutingTests(TestCase):
         self.orders[order_id] = order, tube
         return order, tube
 
+
+class WorkerRoutingTests(RoutingCase):
     def test_worker_auto_routes_only_selected_activity_and_never_replays(self):
         selected = self.binding(self.device, self.panel)
         peer = self.machine("Different activity")
@@ -557,3 +563,69 @@ class WorkerRoutingTests(TestCase):
         prior.refresh_from_db()
         self.assertFalse(issue.open)
         self.assertEqual(prior.status, "canceled")
+
+
+class WorkerTrafficTests(RoutingCase):
+    """Count CARE calls over simulated worker passes, one every 3 seconds."""
+
+    def setUp(self):
+        super().setUp()
+        self.gateway.facility_id = self.facility
+        self.gateway.save(update_fields=["facility_id"])
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "LABCONNECT_ORDER_LIST_SECONDS": "60",
+                    "LABCONNECT_ORDER_REFRESH_SECONDS": "300",
+                },
+            )
+        )
+        self.now = 1_000_000.0
+        self.enterContext(patch("standalone.clinical._clock", lambda: self.now))
+        self.binding(self.device, self.panel)
+
+    def passes(self, seconds):
+        with self.settings(LABCONNECT_FACILITY_ID=self.facility):
+            for _ in range(int(seconds // 3)):
+                reconcile()
+                self.now += 3
+
+    def test_results_only_device_makes_no_care_calls_when_idle(self):
+        self.device.mode, self.device.capabilities = "results", ["results"]
+        self.device.save(update_fields=["mode", "capabilities"])
+        self.place(self.panel)
+        self.passes(600)
+        self.assertEqual(self.care.method_calls, [])
+
+    def test_worklist_device_lists_once_a_minute_and_reads_only_changed_orders(self):
+        orders = [self.place(self.panel)[0] for _ in range(3)]
+        self.passes(120)
+        self.assertEqual(self.care.discovery.call_count, 2)
+        self.assertEqual(self.care.order.call_count, 3)
+        orders[0]["modified_date"] = "2026-03-01T11:30:00Z"
+        self.passes(120)
+        self.assertEqual(self.care.discovery.call_count, 4)
+        self.assertEqual(
+            [c.args[0] for c in self.care.order.call_args_list[3:]], [orders[0]["id"]]
+        )
+        # Unchanged orders are re-read every 5 minutes, for tubes collected since.
+        self.passes(180)
+        self.assertEqual(self.care.order.call_count, 6)
+
+    def test_refused_care_call_backs_off_the_device_instead_of_every_pass(self):
+        self.place(self.panel)
+        self.care.label.side_effect = lambda _label: ("refused", None)
+        self.passes(120)
+        # Failures at 0, 15, 45 and 105 s: back-off 15, 30, 60, 120 s.
+        self.assertEqual(self.care.label.call_count, 4)
+        issue = Issue.objects.get(device=self.device, code="work_sync_failed")
+        self.assertTrue(issue.open)
+        self.assertIn("can't read it", issue.detail)
+        self.assertFalse(Issue.objects.filter(code="order_sync_failed").exists())
+        self.care.label.side_effect = lambda label: ("found", self.care.tube(label))
+        self.passes(120)
+        issue.refresh_from_db()
+        self.assertFalse(issue.open)
+        self.assertEqual(self.care.label.call_count, 5)
+        self.assertTrue(Assignment.objects.filter(device=self.device).exists())

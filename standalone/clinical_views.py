@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from .clinical import identity, scoped, tube_for
 from .clinical_models import BenchRoute, SourceAnalyte, TubeAlias, TubeLink
-from .clinical_results import decide, preview
+from .clinical_results import decide, preview, retry_sample
 from .models import Device
 from .operators import operator_scope, tenant
 from .services import Conflict, audit
@@ -301,6 +301,19 @@ def sample(request, facility_id, device_id):
             .order_by("reason", "code", "-receipt__received_at", "id")
         ]
     )
+
+
+@api_view(["POST"])
+def sample_retry(request, facility_id, device_id):
+    f = operator_scope(request, facility_id, "review")
+    device = get_object_or_404(
+        Device.objects.select_related("gateway"),
+        gateway__tenant=tenant(),
+        gateway__facility_id=f,
+        pk=device_id,
+    )
+    accession = form(TubeScan, request)["accession"]
+    return Response(retry_sample(device, accession, request.user))
 
 
 @api_view(["GET", "POST"])

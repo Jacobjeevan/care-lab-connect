@@ -351,6 +351,28 @@ class ClinicalConsoleTests(TestCase):
         back = Inputs(self.browser.get(paged).content).links
         self.assertIn(self.review + "&page=2", [u.replace("&amp;", "&") for u in back])
 
+    def test_retry_sample_button_shows_the_outcome(self):
+        self.analyte("review")
+        detail = self.review + f"&sample=SAMPLE-PRIVATE-42&machine={self.dev.pk}&page=1"
+        self.assertContains(self.browser.get(detail), "Retry this sample now</button>")
+        with patch(
+            "standalone.clinical_views.retry_sample",
+            return_value={"posted": 4, "held": 18},
+        ) as retry:
+            done = self.post(detail, "sample-retry")
+            self.assertEqual(done.status_code, 303)
+            self.assertContains(
+                self.browser.get(done["Location"]), "4 posted, 18 still held."
+            )
+            device, accession, actor = retry.call_args.args
+            self.assertEqual(
+                (device.pk, accession, actor),
+                (self.dev.pk, "SAMPLE-PRIVATE-42", self.staff),
+            )
+            self.roles("approve")
+            self.assertEqual(self.post(detail, "sample-retry").status_code, 403)
+            self.assertEqual(retry.call_count, 1)
+
     def test_batch_decision_for_selected_tests_leaves_the_rest_held(self):
         self.dev.paused = True
         self.dev.save(update_fields=["paused"])

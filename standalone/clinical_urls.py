@@ -16,5 +16,10 @@ urlpatterns = [
     path("cases/<uuid:analyte_id>/", v.decision, name="standalone-clinical-decision"),
     path("samples/", v.samples, name="standalone-clinical-samples"),
     path("samples/<uuid:device_id>/", v.sample, name="standalone-clinical-sample"),
+    path(
+        "samples/<uuid:device_id>/retry/",
+        v.sample_retry,
+        name="standalone-clinical-sample-retry",
+    ),
     path("provenance/", v.provenance, name="standalone-clinical-provenance"),
 ]
