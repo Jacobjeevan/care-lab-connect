@@ -20,6 +20,12 @@ try {
         throw 'winget is missing. Install "App Installer" from the Microsoft Store, then run 1-prepare again.'
     }
 
+    # Hyper-V hosts report firmware virtualization off while their own hypervisor runs.
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    if (-not $cpu.VirtualizationFirmwareEnabled -and -not (Get-CimInstance Win32_ComputerSystem).HypervisorPresent) {
+        throw 'Virtualization is off. Restart into the BIOS/UEFI, enable Intel VT-x or AMD SVM (often under CPU or Advanced settings), then run 1-prepare again.'
+    }
+
     Write-Host '== WSL (Linux layer for Docker)'
     # Not "wsl --status": a fresh Windows ships a wsl.exe stub that exits 0 and only says "run wsl.exe --install".
     $vmp = (Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform).State -eq 'Enabled'
@@ -44,6 +50,7 @@ try {
         if ($p.Id -eq 'Docker.DockerDesktop') {
             # Not silent: Docker's installer is large and a silent install looks frozen for 10+ minutes.
             Write-Host 'Downloading Docker Desktop (several hundred MB). Its installer window opens when the download ends; keep "Use WSL 2" ticked.'
+            Write-Host 'When it shows "Close and restart", close that window with the X instead. This script restarts the PC at the end.'
             & winget.exe install --id $p.Id -e --interactive --accept-source-agreements --accept-package-agreements
         } else {
             & winget.exe install --id $p.Id -e --silent --accept-source-agreements --accept-package-agreements
@@ -53,8 +60,8 @@ try {
     }
 
     Write-Host ''
-    Write-Host 'Done. Restart the PC, sign in, open Docker Desktop once and accept its terms,'
-    Write-Host 'then run 2-setup.'
+    Write-Host 'Done. Restart the PC, sign in and open Docker Desktop once.'
+    Write-Host 'Click Skip on its sign-in screen (and accept its terms if shown), then run 2-setup.'
     if ((Read-Host 'Restart now? (y/n)') -eq 'y') { Restart-Computer -Force }
     Done 'Restart the PC before running 2-setup.'
 } catch {

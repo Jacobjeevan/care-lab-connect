@@ -20,9 +20,9 @@ Everything runs on this PC: the server (in Docker), local HTTPS at `https://loca
 
 ## Install
 
-1. Extract this ZIP anywhere, for example `C:\LabConnectSetup`.
-2. Double-click **1-prepare**. Accept the admin prompt. It installs WSL, Docker Desktop, Caddy and Python, skipping any already installed. The Docker download is several hundred MB with no progress shown; its installer window opens when it finishes. Restart when asked.
-3. After the restart, sign in, open **Docker Desktop** once and accept its terms. Wait until it no longer says "Starting the Docker Engine".
+1. Right-click this ZIP > **Extract All**, then open the `LabConnectSetup` folder inside the extracted folder (the one with **1-prepare** and **2-setup**).
+2. Double-click **1-prepare**. Accept the admin prompt. It installs WSL, Docker Desktop, Caddy and Python, skipping any already installed. The Docker download is several hundred MB with no progress shown; its installer window opens when it finishes. When that window shows **Close and restart**, close it with the **X** instead: 1-prepare still has to install Caddy and Python, and asks to restart at the end.
+3. After the restart, sign in and open **Docker Desktop** once. Click **Skip** on its sign-in screen (and accept its terms if shown). Wait until it no longer says "Starting the Docker Engine".
 4. Double-click **2-setup**. Answer the prompts:
    - Public Lab Connect URL: exactly `https://localhost` (not the CARE URL)
    - CARE API URL, CARE website URL, service account, facility and order locations.
@@ -70,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 ## Keep in mind
 
 - Docker Desktop starts at sign-in. The PC must stay signed in for the server to run.
-- Server updates are manual: replace `C:\LabConnect\src` with the new release, then run 2-setup again.
+- Server updates are manual: replace `C:\LabConnect\src` with the new release, then run 2-setup from the new release's setup bundle.
 - Logs (PowerShell):
 
   ```powershell
