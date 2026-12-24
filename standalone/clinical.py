@@ -22,7 +22,6 @@ from .activity_config import (
 from .care_api import (
     LOOKUP,
     UNCONFIRMED,
-    CareRefused,
     CareUnavailable,
     cause,
     client,
@@ -88,10 +87,6 @@ def collected(tube):
 
 
 SHARED_VISITS = "This sample ID is on more than one patient visit in CARE. Give each patient's tube its own sample ID in CARE, then resolve this issue."
-SHARED_REFUSED = (
-    "Several specimens share this sample ID and CARE refused the Lab Connect service account the patient's encounter orders (HTTP 403). "
-    "Add the lab's organisation to the patient's encounter, then resolve this issue."
-)
 
 
 class SharedSampleId(CareUnavailable):
@@ -108,8 +103,8 @@ class SharedSampleId(CareUnavailable):
 def shared_tubes(device, care, accession, hints=()):
     """Every (order, tube) of one visit that carries a sample ID CARE has on
     several specimens. Raises SharedSampleId when the ID is on more than one
-    visit (one physical tube belongs to one patient, so its results must not be
-    split between them) or CARE refuses the visit's orders."""
+    visit: one physical tube belongs to one patient, so its results must not be
+    split between them."""
 
     def tubes(order):
         return [
@@ -158,11 +153,14 @@ def shared_tubes(device, care, accession, hints=()):
         raise SharedSampleId(accession)
     if not visits:
         return []
-    try:
-        siblings = care.orders_for_encounter(found[0][0]["encounter"]["id"])
-    except CareRefused:
-        raise SharedSampleId(accession, SHARED_REFUSED) from None
-    return [p for sibling in siblings for p in tubes(care.order(sibling["id"]))]
+    _, encounter, patient = identity(found[0][0])
+    fetched = {order["id"]: order for order, _ in found}
+    siblings = [
+        fetched.get(row["id"]) or care.order(row["id"])
+        for row in care.orders_for_patient(patient)
+        if row["encounter"]["id"] == encounter
+    ]
+    return [p for sibling in siblings for p in tubes(sibling)]
 
 
 ALIAS_STALE = "This barcode alias no longer matches its CARE specimen. Check the alias in Clinical review."

@@ -14,7 +14,6 @@ from labconnect.protocol import ProtocolError, get_profile
 from .activity_config import activity_evidence, component_code
 from .care_api import LOOKUP, CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
-    SHARED_REFUSED,
     SHARED_VISITS,
     approvals,
     identity,
@@ -105,7 +104,6 @@ TUBE_UNKNOWN = (
 TUBE_RETRY = {
     TUBE_UNKNOWN,
     SHARED_VISITS,
-    SHARED_REFUSED,
     *(text for key, text in LOOKUP.items() if key not in {"short", "blocked"}),
 }
 TUBE_RETRY_WINDOW = timedelta(hours=24)

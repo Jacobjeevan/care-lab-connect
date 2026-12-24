@@ -53,6 +53,20 @@ class ClinicalTransportTests(SimpleTestCase):
             )
         )
 
+    def test_patient_orders_are_listed_per_lab_location_not_by_encounter(self):
+        care = Care()
+        care.credentials.access = "A"
+        location, patient, order = str(uuid4()), str(uuid4()), {"id": str(uuid4())}
+        page = response(200, {"count": 1, "results": [order]})
+        with (
+            patch("standalone.care_api.scope_ids", return_value=([location], [])),
+            patch.object(care.session, "request", return_value=page) as remote,
+        ):
+            self.assertEqual(care.orders_for_patient(patient), [order])
+        params = remote.call_args.kwargs["params"]
+        self.assertEqual((params["location"], params["patient"]), (location, patient))
+        self.assertNotIn("encounter", params)
+
     def test_native_jwt_refresh_shared_across_threads_without_relogin(self):
         cached = Credentials()
         a, b = Care(cached), Care(cached)

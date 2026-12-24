@@ -407,6 +407,21 @@ class Care:
             )
         )
 
+    def orders_for_patient(self, patient):
+        """One patient's active orders in the saved order scope. Listing by
+        location needs only the lab's own access, unlike listing by encounter."""
+        rows = {}
+        for key, value in order_scope():
+            for order in self.pages(
+                self.core + "service_request/",
+                **{key: value},
+                patient=uuid_text(patient),
+                status="active",
+                intent="order",
+            ):
+                rows[order["id"]] = order
+        return list(rows.values())
+
     def discovery(self, activity_slugs=None):
         if activity_slugs == []:
             return set()

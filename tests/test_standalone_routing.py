@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from standalone import clinical, services
 from standalone.activity_config import panel_fingerprint
-from standalone.care_api import CareRefused, CareUnavailable
+from standalone.care_api import CareUnavailable
 from standalone.clinical_models import BenchRoute, ScanCursor
 from standalone.clinical_results import NeedsReview, NotOrdered, _current_work, _match
 from standalone.models import (
@@ -441,10 +441,10 @@ class WorkerRoutingTests(TestCase):
             order["created_date"] = "2026-03-01T10:00:00+00:00"
         # Stock CARE refuses to look up a sample ID that is on two specimens.
         self.care.label.side_effect = lambda _label: ("multiple", None)
-        self.care.orders_for_encounter.side_effect = lambda encounter: [
+        self.care.orders_for_patient.side_effect = lambda patient: [
             order
             for order, _ in self.orders.values()
-            if order["encounter"]["id"] == encounter
+            if order["encounter"]["patient"]["id"] == patient
         ]
         clinical.reconcile_page(self.device)
         work = {
@@ -484,28 +484,28 @@ class WorkerRoutingTests(TestCase):
             Assignment.objects.filter(service_request_id=stranger["id"]).exists()
         )
 
-    def test_refused_visit_orders_for_a_shared_sample_id_raise_one_issue_and_back_off(
+    def test_shared_tube_finds_its_other_orders_through_the_patients_lab_orders(
         self,
     ):
-        self.binding(self.device, self.panel)
         first_order, first = self.place(self.panel)
-        second_order, second = self.place(self.panel)
-        second_order["encounter"] = first_order["encounter"]
-        label = second["accession_identifier"] = first["accession_identifier"]
-        self.care.label.side_effect = lambda _label: ("multiple", None)
-        self.care.orders_for_encounter.side_effect = CareRefused("refused")
-        for _ in range(3):
-            clinical.reconcile_page(self.device)
-        self.care.orders_for_encounter.assert_called_once()
-        issue = Issue.objects.get(code="shared_sample_id", open=True)
-        self.assertIn(label, issue.detail)
-        self.assertIn("HTTP 403", issue.detail)
-        run = SimpleNamespace(device=self.device, accession=label, specimen_type="EDTA")
-        receipt = SimpleNamespace(captured_at=timezone.now(), metadata={})
-        with self.assertRaises(NeedsReview) as held:
-            _match(SimpleNamespace(run=run, code="WBC", receipt=receipt), {}, True)
-        self.assertEqual(str(held.exception), clinical.SHARED_REFUSED)
-        self.care.orders_for_encounter.assert_called_once()
+        second_order, second = self.place(self.other)
+        earlier_visit, old = self.place(self.other)
+        label = first["accession_identifier"]
+        second["accession_identifier"] = old["accession_identifier"] = label
+        earlier_visit["encounter"] = {**earlier_visit["encounter"], "id": str(uuid4())}
+        self.care.orders_for_patient.side_effect = lambda patient: [
+            order
+            for order, _ in self.orders.values()
+            if order["encounter"]["patient"]["id"] == patient
+        ]
+        pairs = clinical.shared_tubes(
+            self.device, self.care, label, hints=[first_order["id"]]
+        )
+        self.assertEqual(
+            {order["id"] for order, _ in pairs}, {first_order["id"], second_order["id"]}
+        )
+        self.care.orders_for_patient.assert_called_once_with(self.patient)
+        self.care.orders_for_encounter.assert_not_called()
 
     def test_unverifiable_accession_keeps_queue_and_blocks_transmission(self):
         self.binding(self.device, self.panel)
