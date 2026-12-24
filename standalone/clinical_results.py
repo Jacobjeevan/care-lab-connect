@@ -58,14 +58,17 @@ class NotOrdered(NeedsReview):
 
 
 @contextmanager
-def serial(key):
+def serial(key, busy=""):
     # A session lock serializes this installation's workers across autocommit
     # boundaries. Database transactions never span an outbound clinical POST.
+    # With busy, refuse instead of waiting when the lock is already held.
     ident = int.from_bytes(
         hashlib.sha256(str(key).encode()).digest()[:8], "big", signed=True
     )
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_lock(%s)", [ident])
+        cursor.execute(f"SELECT pg_{'try_' if busy else ''}advisory_lock(%s)", [ident])
+        if busy and not cursor.fetchone()[0]:
+            raise Conflict(busy)
     try:
         yield
     finally:
@@ -883,19 +886,64 @@ def _process(receipt, parsed):
     return receipt.status
 
 
-def retry_unknown_tube(receipt_id):
-    """Put a result held only because its tube was unknown back through processing."""
+def retry_unknown_tube(receipt_id, any_reason=False):
+    """Put held results back through processing: by default only those whose tube was unknown."""
     with serial("receipt/" + str(receipt_id)):
         receipt = Receipt.objects.get(pk=receipt_id)
-        if receipt.status != "review" or "tube_retries" not in receipt.metadata:
+        if receipt.status != "review" or not (
+            any_reason or "tube_retries" in receipt.metadata
+        ):
             return receipt.status
+        held = SourceAnalyte.objects.filter(receipt=receipt, disposition="review")
         with transaction.atomic():
-            SourceAnalyte.objects.filter(
-                receipt=receipt, disposition="review", reason__in=TUBE_RETRY
-            ).update(disposition="pending", reason="")
+            (held if any_reason else held.filter(reason__in=TUBE_RETRY)).update(
+                disposition="pending", reason=""
+            )
             receipt.status = "pending"
             receipt.save(update_fields=["status"])
     return process_receipt(receipt_id)
+
+
+def retry_sample(device, accession, actor):
+    """Re-run matching for every held result of one sample, as the worker's retry does."""
+    held = SourceAnalyte.objects.filter(
+        run__device=device, run__accession=accession, disposition="review"
+    )
+    ids = list(held.values_list("pk", flat=True))
+    if not ids:
+        raise Conflict("No results from this sample are on hold.")
+    if not active(device) or device.gateway.revoked:
+        raise Conflict("This analyzer is not posting results now.")
+    busy = "This sample is already being retried. Refresh in a moment."
+    with serial(f"sample/{device.pk}/{accession}", busy):
+        for receipt_id in set(held.values_list("receipt_id", flat=True)):
+            retry_unknown_tube(receipt_id, any_reason=True)
+            Issue.objects.filter(
+                receipt_id=receipt_id, code="clinical_review", open=True
+            ).exclude(
+                detail__in=SourceAnalyte.objects.filter(
+                    receipt_id=receipt_id, disposition="review"
+                ).values("reason")
+            ).update(
+                open=False,
+                resolution="A later CARE lookup no longer gives this reason.",
+            )
+        after = SourceAnalyte.objects.filter(pk__in=ids)
+        outcome = {
+            "posted": after.filter(disposition="posted").count(),
+            "held": after.filter(disposition="review").count(),
+        }
+        audit(
+            device.gateway,
+            "clinical.retry_sample",
+            device.pk,
+            device=device,
+            actor=actor,
+            accession=accession,
+            tried=len(ids),
+            **outcome,
+        )
+    return outcome
 
 
 def preview(row):
@@ -915,6 +963,7 @@ def preview(row):
         "mapping_id": str(row.mapping_id) if row.mapping_id else None,
         "version": row.revision,
         "can_reprocess": False,
+        "reprocess_blocked": "",
         "profile": row.receipt.profile,
         "review_note": row.review_note,
         "reviewed_by": row.reviewed_by.get_username() if row.reviewed_by_id else None,
@@ -945,30 +994,53 @@ def preview(row):
             if consistent and row.attempted_at:
                 _readback(row, scoped(row.run.device.gateway.facility_id))
                 detail["can_reprocess"] = row.disposition == "posted"
-            elif consistent and row.source["status"] != "C":
-                prepared = _prepare(row, parsed, allow_new=True)
+            elif not consistent:
+                detail["reprocess_blocked"] = (
+                    "This analyzer message or run conflicts with an earlier one."
+                )
+            elif row.source["status"] == "C":
+                detail["reprocess_blocked"] = (
+                    "This is a correction. Use the laboratory amendment procedure."
+                )
+            elif not (prepared := _prepare(row, parsed, allow_new=True)):
+                detail["reprocess_blocked"] = "CARE already has this exact result."
+            elif prepared[2].get("component"):
                 # shortcut: a component result in review is entered in CARE by hand; add group reprocessing if this is common.
-                if prepared and not prepared[2].get("component"):
-                    care, order, definition, _ = prepared
-                    # Include the currently observed writable target in the decision digest.
-                    reports = care.reports(identity(order)[2], order["id"])
-                    unresolved = ReportWrite.objects.filter(
-                        order_id=order["id"],
-                        report_id__isnull=True,
-                        attempted_at__isnull=False,
-                    ).exists()
-                    detail.update(
-                        can_reprocess=not unresolved
-                        and len(reports) <= 1
-                        and all(r["status"] == "preliminary" for r in reports),
-                        assignment_id=str(row.assignment_id),
-                        mapping_id=str(row.mapping_id),
-                        version=row.revision,
-                        definition_id=definition["id"],
-                        target_reports=[(r["id"], r["modified_date"]) for r in reports],
-                    )
-        except NeedsReview:
-            pass
+                detail["reprocess_blocked"] = (
+                    "This test is part of a group result. Enter it in CARE by hand."
+                )
+            else:
+                care, order, definition, _ = prepared
+                # Include the currently observed writable target in the decision digest.
+                reports = care.reports(identity(order)[2], order["id"])
+                unresolved = ReportWrite.objects.filter(
+                    order_id=order["id"],
+                    report_id__isnull=True,
+                    attempted_at__isnull=False,
+                ).exists()
+                blocked = (
+                    "An earlier write to this CARE order is unresolved. Check the order in CARE."
+                    if unresolved
+                    else "The CARE order already has more than one report or a report that is no longer preliminary."
+                    if len(reports) > 1
+                    or any(r["status"] != "preliminary" for r in reports)
+                    else ""
+                )
+                detail.update(
+                    can_reprocess=not blocked,
+                    reprocess_blocked=blocked,
+                    assignment_id=str(row.assignment_id),
+                    mapping_id=str(row.mapping_id),
+                    version=row.revision,
+                    definition_id=definition["id"],
+                    target_reports=[(r["id"], r["modified_date"]) for r in reports],
+                )
+        except NeedsReview as exc:
+            detail["reprocess_blocked"] = str(exc)
+    elif row.disposition == "review":
+        detail["reprocess_blocked"] = (
+            "The analyzer is not live or this is not a patient sample."
+        )
     detail["preview"] = hashlib.sha256(
         json.dumps(detail, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

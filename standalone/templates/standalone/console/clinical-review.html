@@ -18,7 +18,9 @@
         </tr>{% endfor %}
       </tbody>{% empty %}<tbody><tr><td class="muted" colspan="5">No results from this sample are waiting for a decision.</td></tr></tbody>{% endfor %}
     </table></div>
-    {% if cases %}<form id="sample-batch" method="post" action="{{ section_url }}#batch-preview">{% csrf_token %}<input type="hidden" name="action" value="batch-preview"><button type="submit" class="btn btn-secondary">Review selected tests</button></form>{% endif %}
+    {% if cases %}<div class="row"><form id="sample-batch" method="post" action="{{ section_url }}#batch-preview">{% csrf_token %}<input type="hidden" name="action" value="batch-preview"><button type="submit" class="btn btn-secondary">Review selected tests</button></form>
+      <form method="post" action="{{ section_url }}">{% csrf_token %}<input type="hidden" name="action" value="sample-retry"><button type="submit" class="btn btn-secondary" aria-describedby="sample-retry-help">Retry this sample now</button></form></div>
+    <p class="muted" id="sample-retry-help">Looks up every held test in CARE again. Tests that now match are posted; the rest stay held.</p>{% endif %}
   </section>
   {% else %}
   <section class="panel stack" aria-labelledby="clinical-cases-heading">

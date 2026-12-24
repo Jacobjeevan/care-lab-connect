@@ -460,6 +460,19 @@ def action(request, tab, dashboard, api):
             return review_redirect(
                 dashboard, api, request.GET, "Clinical review decision recorded."
             )
+        if name == "sample-retry":
+            outcome = api(
+                "standalone-clinical-sample-retry",
+                method="POST",
+                device_id=identifier(request.GET.get("machine")),
+                data={"accession": request.GET.get("sample", "")},
+            )
+            return review_redirect(
+                dashboard,
+                api,
+                request.GET,
+                f"{outcome['posted']} posted, {outcome['held']} still held.",
+            )
         if name == "batch-preview":
             return {
                 **review_context(dashboard, api, request.GET),
