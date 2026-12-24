@@ -6,6 +6,9 @@ import logging
 import os
 import time
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from datetime import datetime
 
 from django.conf import settings
@@ -44,7 +47,70 @@ def scoped(facility_id):
         raise CareUnavailable(
             "The connector is configured for a different CARE facility."
         )
-    return care
+    memo = _reads.get()
+    return care if memo is None else _SharedReads(care, memo)
+
+
+_reads: ContextVar[dict | None] = ContextVar("care_reads", default=None)
+READ_MAX_AGE = 10
+_CACHED = {"label", "order", "panel", "panel_by_slug", "reports", "report"}
+
+
+@contextmanager
+def shared_reads():
+    """Within one analyzer result, each CARE read is made once, not once per test."""
+    token = _reads.set({})
+    try:
+        yield
+    finally:
+        _reads.reset(token)
+
+
+class _SharedReads:
+    """Reads are reused for READ_MAX_AGE seconds; a write drops what it changed,
+    so the readback after each post and the checks before the next one see CARE now."""
+
+    def __init__(self, care, memo):
+        self._care, self._memo = care, memo
+
+    def __getattr__(self, name):
+        attr = getattr(self._care, name)
+        if name in _CACHED:
+            return lambda *args: self._read(name, attr, args)
+        if name == "create_report":
+            return lambda *args: self._write(attr, args, ("reports",))
+        if name == "add_observation":
+            return lambda *args: self._write(attr, args, ("report", *args[:2]))
+        return attr
+
+    def _read(self, name, attr, args):
+        # An order's panel is keyed by the activity it links, not the whole order.
+        key = (
+            name,
+            *(
+                str(a.get("activity_definition")) if isinstance(a, dict) else str(a)
+                for a in args
+            ),
+        )
+        hit = self._memo.get(key)
+        if not hit or time.monotonic() - hit[0] > READ_MAX_AGE:
+            try:
+                hit = (time.monotonic(), attr(*args), None)
+            except CareUnavailable as error:
+                # A refused or failed read is not repeated for every test of the result.
+                hit = (time.monotonic(), None, error)
+            self._memo[key] = hit
+        if hit[2]:
+            raise hit[2]
+        return deepcopy(hit[1])
+
+    def _write(self, attr, args, stale):
+        try:
+            return attr(*args)
+        finally:
+            stale = tuple(str(s) for s in stale)
+            for key in [k for k in self._memo if k[: len(stale)] == stale]:
+                del self._memo[key]
 
 
 def list_definitions(facility_uuid, title=""):
