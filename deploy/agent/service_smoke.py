@@ -133,6 +133,7 @@ def main():
         server.device = {
             "id": str(uuid.uuid4()),
             "profile": "cbc-hl7-v1",
+            "gateway": {"handler": "hl7-2.5.1"},
             "status": "simulated",
             "capabilities": ["results"],
             "paused": False,
