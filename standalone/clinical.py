@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from collections import Counter
 from datetime import datetime
 
@@ -18,10 +19,19 @@ from .activity_config import (
     component_code,
     manual_definitions,
 )
-from .care_api import CareUnavailable, client, order_in_scope
+from .care_api import (
+    LOOKUP,
+    UNCONFIRMED,
+    CareUnavailable,
+    cause,
+    client,
+    order_in_scope,
+)
 from .clinical_models import BenchRoute, ScanCursor, SourceAnalyte, TubeAlias, TubeLink
 from .models import Assignment, Attempt, Device, Issue, Mapping
 from .services import active, expire_attempts, revise_assignment
+
+log = logging.getLogger(__name__)
 
 
 def scoped(facility_id):
@@ -54,7 +64,7 @@ def tube_for(facility_id, scanned, looked_up=None):
     care = scoped(facility_id)
     alias = TubeAlias.objects.filter(facility_id=facility_id, code=scanned).first()
     status, direct = looked_up or care.label(scanned)
-    if status == "blocked":
+    if status in UNCONFIRMED:
         return None
     if alias:
         # Even an alias must resolve a fresh, unique stock CARE specimen in this facility.
@@ -76,20 +86,25 @@ def collected(tube):
     )
 
 
+SHARED_VISITS = "This sample ID is on more than one patient visit in CARE. Give each patient's tube its own sample ID in CARE, then resolve this issue."
+
+
 class SharedSampleId(CareUnavailable):
-    def __init__(self, accession):
-        super().__init__("This sample ID is on more than one patient visit in CARE.")
+    def __init__(self, accession, reason=SHARED_VISITS):
+        super().__init__(reason)
+        self.reason = reason
         self.issue = {
             "code": "shared_sample_id",
-            "detail": f"Sample ID {accession} is on more than one patient visit in CARE.",
+            "detail": f"Sample ID {accession}: {reason}",
             "open": True,
         }
 
 
 def shared_tubes(device, care, accession, hints=()):
     """Every (order, tube) of one visit that carries a sample ID CARE has on
-    several specimens. None when the ID is on more than one visit: one physical
-    tube belongs to one patient, so its results must not be split between them."""
+    several specimens. Raises SharedSampleId when the ID is on more than one
+    visit: one physical tube belongs to one patient, so its results must not be
+    split between them."""
 
     def tubes(order):
         return [
@@ -99,9 +114,19 @@ def shared_tubes(device, care, accession, hints=()):
         ]
 
     # Held until someone fixes the sample IDs in CARE and resolves the issue.
-    conflict = SharedSampleId(accession).issue
-    if Issue.objects.filter(device__gateway=device.gateway, **conflict).exists():
-        return None
+    prefix = SharedSampleId(accession, "").issue["detail"]
+    held = (
+        Issue.objects.filter(
+            device__gateway=device.gateway,
+            code="shared_sample_id",
+            open=True,
+            detail__startswith=prefix,
+        )
+        .values_list("detail", flat=True)
+        .first()
+    )
+    if held:
+        raise SharedSampleId(accession, held.removeprefix(prefix))
     known = (
         {*hints}
         | set(
@@ -125,32 +150,38 @@ def shared_tubes(device, care, accession, hints=()):
                 break
     visits = {identity(order) for order, _ in found}
     if len(visits) > 1:
-        return None
+        raise SharedSampleId(accession)
     if not visits:
         return []
-    siblings = care.orders_for_encounter(found[0][0]["encounter"]["id"])
-    return [p for sibling in siblings for p in tubes(care.order(sibling["id"]))]
+    _, encounter, patient = identity(found[0][0])
+    fetched = {order["id"]: order for order, _ in found}
+    siblings = [
+        fetched.get(row["id"]) or care.order(row["id"])
+        for row in care.orders_for_patient(patient)
+        if row["encounter"]["id"] == encounter
+    ]
+    return [p for sibling in siblings for p in tubes(sibling)]
+
+
+ALIAS_STALE = "This barcode alias no longer matches its CARE specimen. Check the alias in Clinical review."
+
+
+def lookup(device, scanned):
+    """(pairs, reason): every (order, tube) for a sample ID, or why there are none."""
+    care = scoped(device.gateway.facility_id)
+    status, direct = care.label(scanned)
+    if status == "multiple":
+        try:
+            return shared_tubes(device, care, scanned), LOOKUP["multiple"]
+        except SharedSampleId as error:
+            return [], error.reason
+    found = tube_for(device.gateway.facility_id, scanned, (status, direct))
+    return ([found] if found else []), LOOKUP.get(status, ALIAS_STALE)
 
 
 def tubes_for(device, scanned):
     """Every (order, tube) for a sample ID; empty when unknown or ambiguous."""
-    care = scoped(device.gateway.facility_id)
-    looked_up = care.label(scanned)
-    if looked_up[0] == "multiple":
-        return shared_tubes(device, care, scanned) or []
-    found = tube_for(device.gateway.facility_id, scanned, looked_up)
-    return [found] if found else []
-
-
-def resolve_accession(device, scanned):
-    return next(
-        (
-            t["accession_identifier"]
-            for _, t in tubes_for(device, scanned)
-            if collected(t)
-        ),
-        None,
-    )
+    return lookup(device, scanned)[0]
 
 
 def identity(order):
@@ -675,14 +706,10 @@ def _sync_label(device, label, test_copy=False, hints=()):
     pairs = (
         shared_tubes(device, care, label, hints) if status == "multiple" else [found]
     )
-    if pairs is None:
-        raise SharedSampleId(label)
-    if status == "blocked":
+    if status in UNCONFIRMED:
         # A permission failure, conflict or mismatched scope is not evidence of
         # cancellation. Keep prior history, deny this dispatch, retry discovery.
-        raise CareUnavailable(
-            "CARE could not confirm a unique specimen in this facility."
-        )
+        raise CareUnavailable(LOOKUP[status])
     seen = set().union(*(_project(device, *p) for p in pairs if p))
     previous = Assignment.objects.filter(device=device, parent=None, accession=label)
     for item in previous:
@@ -734,9 +761,12 @@ def reconcile_page(device, discovery_cache=None):
         order_id = order_ids[index]
         # This external order UUID identifies a persistent exception without
         # logging patient identifiers or exposing the body of a CARE error.
-        detail = f"Could not confirm CARE order {order_id}. Check access and connectivity. The worker will retry."
+        prefix = f"Could not confirm CARE order {order_id}"
         problem = Issue.objects.filter(
-            device=device, code="order_sync_failed", detail=detail, open=True
+            device=device,
+            code="order_sync_failed",
+            detail__startswith=prefix,
+            open=True,
         )
         try:
             for label in sorted(_order_labels(device, [order_id])):
@@ -744,9 +774,17 @@ def reconcile_page(device, discovery_cache=None):
         except Exception as error:
             if isinstance(error, SharedSampleId):
                 Issue.objects.get_or_create(device=device, **error.issue)
-            Issue.objects.get_or_create(
-                device=device, code="order_sync_failed", detail=detail, open=True
-            )
+            else:
+                log.warning(
+                    "CARE order sync failed: %s",
+                    type(error).__name__,
+                    exc_info=not isinstance(error, CareUnavailable),
+                )
+            detail = f"{prefix}: {cause(error)} The worker will retry."[:500]
+            if not problem.update(detail=detail):
+                Issue.objects.create(
+                    device=device, code="order_sync_failed", detail=detail, open=True
+                )
         else:
             problem.update(
                 open=False, resolution="CARE order synchronization recovered."

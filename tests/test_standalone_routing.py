@@ -441,10 +441,10 @@ class WorkerRoutingTests(TestCase):
             order["created_date"] = "2026-03-01T10:00:00+00:00"
         # Stock CARE refuses to look up a sample ID that is on two specimens.
         self.care.label.side_effect = lambda _label: ("multiple", None)
-        self.care.orders_for_encounter.side_effect = lambda encounter: [
+        self.care.orders_for_patient.side_effect = lambda patient: [
             order
             for order, _ in self.orders.values()
-            if order["encounter"]["id"] == encounter
+            if order["encounter"]["patient"]["id"] == patient
         ]
         clinical.reconcile_page(self.device)
         work = {
@@ -483,6 +483,29 @@ class WorkerRoutingTests(TestCase):
         self.assertFalse(
             Assignment.objects.filter(service_request_id=stranger["id"]).exists()
         )
+
+    def test_shared_tube_finds_its_other_orders_through_the_patients_lab_orders(
+        self,
+    ):
+        first_order, first = self.place(self.panel)
+        second_order, second = self.place(self.other)
+        earlier_visit, old = self.place(self.other)
+        label = first["accession_identifier"]
+        second["accession_identifier"] = old["accession_identifier"] = label
+        earlier_visit["encounter"] = {**earlier_visit["encounter"], "id": str(uuid4())}
+        self.care.orders_for_patient.side_effect = lambda patient: [
+            order
+            for order, _ in self.orders.values()
+            if order["encounter"]["patient"]["id"] == patient
+        ]
+        pairs = clinical.shared_tubes(
+            self.device, self.care, label, hints=[first_order["id"]]
+        )
+        self.assertEqual(
+            {order["id"] for order, _ in pairs}, {first_order["id"], second_order["id"]}
+        )
+        self.care.orders_for_patient.assert_called_once_with(self.patient)
+        self.care.orders_for_encounter.assert_not_called()
 
     def test_unverifiable_accession_keeps_queue_and_blocks_transmission(self):
         self.binding(self.device, self.panel)

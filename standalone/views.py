@@ -727,7 +727,7 @@ def commission(device, request):
 
 def test_copy(facility, request, pk):
     """Replay a stored message, de-identified, to a CARE test sample the operator typed."""
-    from .clinical import may_post, resolve_accession
+    from .clinical import collected, lookup, may_post
 
     sample_id = validated(inputs.TestCopyInput, request)["sample_id"]
     source = get_object_or_404(
@@ -756,9 +756,10 @@ def test_copy(facility, request, pk):
             if str(exc) == "test_copy_unsupported"
             else "This message can’t be sent as a test copy. Choose a patient sample result."
         ) from exc
-    if not resolve_accession(device, sample_id):
+    pairs, reason = lookup(device, sample_id)
+    if not any(collected(tube) for _, tube in pairs):
         raise ValidationError(
-            "This sample ID is not a collected sample at this facility in CARE."
+            reason if not pairs else "This sample is not marked collected in CARE yet."
         )
     copy = Receipt.objects.create(
         device=device,

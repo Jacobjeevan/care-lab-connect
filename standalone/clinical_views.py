@@ -143,7 +143,7 @@ def associate(request, facility_id, kind):
     owner, tube = tube_by_id(f, values["specimen_id"])
     if kind == "aliases":
         code = values.get("alias")
-        if not code or care.label(code)[0] != "absent":
+        if not code or care.label(code)[0] not in {"absent", "short"}:
             raise ValidationError("Choose a short barcode that is not already in use.")
         row, _ = TubeAlias.objects.get_or_create(
             facility_id=f,

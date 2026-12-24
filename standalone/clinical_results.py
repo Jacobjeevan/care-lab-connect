@@ -12,10 +12,12 @@ from django.utils import timezone
 from labconnect.protocol import ProtocolError, get_profile
 
 from .activity_config import activity_evidence, component_code
-from .care_api import CareUnavailable, CareWriteRejected, order_in_scope
+from .care_api import LOOKUP, CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
+    SHARED_VISITS,
     approvals,
     identity,
+    lookup,
     may_post,
     observation_matches,
     scoped,
@@ -94,9 +96,16 @@ def _report_identity(report, order):
     )
 
 
+# Held before this release; still retried so those results are not stranded.
 TUBE_UNKNOWN = (
     "The tube is unknown or matches more than one sample. Check its sample ID in CARE."
 )
+# Hold reasons a later lookup can clear: CARE may get the tube, the access or the fix.
+TUBE_RETRY = {
+    TUBE_UNKNOWN,
+    SHARED_VISITS,
+    *(text for key, text in LOOKUP.items() if key not in {"short", "blocked"}),
+}
 TUBE_RETRY_WINDOW = timedelta(hours=24)
 
 
@@ -110,9 +119,9 @@ def _match(row, parsed, allow_new):
     ):
         raise NotOrdered("Ignored in Facility setup. Kept as an analyzer record only.")
     care = scoped(dev.gateway.facility_id)
-    pairs = tubes_for(dev, row.run.accession)
+    pairs, reason = lookup(dev, row.run.accession)
     if not pairs:
-        raise NeedsReview(TUBE_UNKNOWN)
+        raise NeedsReview(reason)
     test_copy = row.receipt.metadata.get("test_copy") is True
     sync_device(dev, accession=pairs[0][1]["accession_identifier"], test_copy=test_copy)
     # One sample ID can carry several orders; each value goes to the one that asked for it.
@@ -855,7 +864,7 @@ def _process(receipt, parsed):
     tries = int(receipt.metadata.get("tube_retries", 0))
     if (
         held.exists()
-        and not held.exclude(reason=TUBE_UNKNOWN).exists()
+        and not held.exclude(reason__in=TUBE_RETRY).exists()
         and timezone.now() - receipt.received_at < TUBE_RETRY_WINDOW
     ):
         metadata.update(
@@ -864,10 +873,11 @@ def _process(receipt, parsed):
                 timezone.now() + timedelta(minutes=min(60, 2**tries))
             ).isoformat(),
         )
-    if not held.filter(reason=TUBE_UNKNOWN).exists():
-        Issue.objects.filter(
-            receipt=receipt, code="clinical_review", detail=TUBE_UNKNOWN, open=True
-        ).update(open=False, resolution="CARE found the tube on a later lookup.")
+    Issue.objects.filter(
+        receipt=receipt, code="clinical_review", detail__in=TUBE_RETRY, open=True
+    ).exclude(detail__in=held.values("reason")).update(
+        open=False, resolution="A later CARE lookup no longer gives this reason."
+    )
     receipt.metadata = metadata
     receipt.save(update_fields=["status", "metadata"])
     return receipt.status
@@ -881,7 +891,7 @@ def retry_unknown_tube(receipt_id):
             return receipt.status
         with transaction.atomic():
             SourceAnalyte.objects.filter(
-                receipt=receipt, disposition="review", reason=TUBE_UNKNOWN
+                receipt=receipt, disposition="review", reason__in=TUBE_RETRY
             ).update(disposition="pending", reason="")
             receipt.status = "pending"
             receipt.save(update_fields=["status"])
