@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITransactionTestCase
 
-from standalone.care_api import Care, CareUnavailable, Credentials
+from standalone.care_api import LOOKUP, Care, CareUnavailable, Credentials
 from standalone.clinical_models import SourceAnalyte
 from standalone.clinical_results import (
     NeedsReview,
@@ -23,6 +23,7 @@ from standalone.clinical_results import (
     retry_unknown_tube,
 )
 from standalone.models import Assignment, Device, Issue, Receipt
+from standalone.tasks import reconcile
 from tests.protocol._vectors import QUALITATIVE, qualitative_profile
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
@@ -189,30 +190,50 @@ class ClinicalTransportTests(SimpleTestCase):
             "accession_identifier": accession,
             "service_request": order,
         }
-        for remote in [
-            [response(403, {})],
-            [
-                response(
-                    200,
-                    {
-                        **scan,
-                        "service_request": {
-                            **order,
-                            "encounter": {"facility": {"id": str(uuid4())}},
+        for expected, remote in [
+            ("refused", [response(403, {})]),
+            (
+                "other_facility",
+                [
+                    response(
+                        200,
+                        {
+                            **scan,
+                            "service_request": {
+                                **order,
+                                "encounter": {"facility": {"id": str(uuid4())}},
+                            },
                         },
-                    },
-                )
-            ],
-            [
-                response(200, scan),
-                response(200, {**order, "specimens": [{**scan, "id": str(uuid4())}]}),
-            ],
+                    )
+                ],
+            ),
+            ("order_unreadable", [response(200, scan), response(403, {})]),
+            ("order_unreadable", [response(200, scan), response(404, {})]),
+            (
+                "mismatch",
+                [
+                    response(200, scan),
+                    response(
+                        200, {**order, "specimens": [{**scan, "id": str(uuid4())}]}
+                    ),
+                ],
+            ),
+            ("blocked", [response(200, {**scan, "accession_identifier": "OTHER"})]),
         ]:
             with (
-                self.subTest(remote=remote),
+                self.subTest(expected),
                 patch.object(care.session, "request", side_effect=remote),
+                self.assertLogs("standalone.care_api", "WARNING") as logs,
             ):
-                self.assertEqual(care.label(accession), ("blocked", None))
+                self.assertEqual(care.label(accession), (expected, None))
+            self.assertIn(expected, logs.output[-1])
+            self.assertNotIn(accession, "".join(logs.output))
+        with (
+            patch.object(care.session, "request") as remote,
+            self.assertLogs("standalone.care_api", "WARNING"),
+        ):
+            self.assertEqual(care.label("S-12"), ("short", None))
+        remote.assert_not_called()
         duplicate = response(
             400,
             {"detail": "Multiple specimens found with the same accession identifier"},
@@ -620,6 +641,40 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             self.assertEqual(retry_unknown_tube(receipt.pk), "review")
         receipt.refresh_from_db()
         self.assertNotIn("tube_retries", receipt.metadata)
+
+    def test_each_lookup_failure_is_its_own_hold_reason(self):
+        for status, retried in [
+            ("absent", True),
+            ("refused", True),
+            ("other_facility", True),
+            ("order_unreadable", True),
+            ("mismatch", True),
+            ("short", False),
+        ]:
+            with self.subTest(status):
+                self.remote.label.side_effect = lambda code, s=status: (s, None)
+                held, receipt = self.receive([("WBC", "10.7", "10*9/L")])
+                self.assertEqual(held, "review")
+                self.assertEqual(
+                    SourceAnalyte.objects.get(receipt=receipt).reason, LOOKUP[status]
+                )
+                receipt.refresh_from_db()
+                self.assertEqual("tube_retries" in receipt.metadata, retried)
+
+    def test_worker_logs_a_failed_held_result_retry(self):
+        self.tube_known = False
+        _, receipt = self.receive([("WBC", "10.7", "10*9/L")])
+        receipt.refresh_from_db()
+        Receipt.objects.filter(pk=receipt.pk).update(
+            metadata={**receipt.metadata, "retry_at": timezone.now().isoformat()}
+        )
+        with (
+            patch("standalone.tasks.retry_unknown_tube", side_effect=RuntimeError),
+            patch("standalone.tasks.reconcile_page"),
+            self.assertLogs("standalone.tasks", "WARNING") as logs,
+        ):
+            reconcile()
+        self.assertIn("Retrying a held result failed: RuntimeError", logs.output[0])
 
     def test_ignored_unmapped_test_is_kept_as_an_analyzer_record(self):
         url = self.base + f"devices/{self.device.pk}/ignore/"

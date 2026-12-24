@@ -21,17 +21,41 @@ log = logging.getLogger(__name__)
 IDLE_RECONNECT = 30
 LOGIN_RETRY = 60
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+# Why a sample ID did not resolve to one specimen on a readable order in this facility.
+LOOKUP = {
+    "absent": "CARE has no specimen with this sample ID. Check the ID on the tube, and that the sample was collected in CARE.",
+    "short": "CARE needs sample IDs of at least 5 characters. Check the sample ID the analyzer sent.",
+    "multiple": "Several specimens in CARE share this sample ID and none is on an order Lab Connect can see. Give each tube its own sample ID in CARE.",
+    "refused": "The sample is in CARE but the Lab Connect service account can't read it. Add the lab's organisation to the patient's encounter, or put the order's location under the lab's organisation.",
+    "other_facility": "This sample ID belongs to a specimen at another CARE facility.",
+    "order_unreadable": "CARE found the specimen but Lab Connect can't read its order. Check the order still exists and the service account can read it.",
+    "mismatch": "CARE's specimen for this sample ID is not on its order exactly once. Check the specimen and order in CARE.",
+    "blocked": "The sample ID is empty or too long, or CARE returned a different specimen. Check the sample ID the analyzer sent.",
+}
+# Statuses that do not prove the sample is absent, so earlier work is kept.
+UNCONFIRMED = {"blocked", "refused", "other_facility", "order_unreadable", "mismatch"}
 
 
-def _unavailable(reason, method, path, detail):
+def _unavailable(reason, method, path, detail, kind=None):
     # IDs are masked so the log carries no order, patient or encounter identifiers.
     log.warning("CARE %s %s: %s", method, _UUID.sub("{id}", path), reason)
-    return CareUnavailable(detail)
+    return (kind or CareUnavailable)(detail)
+
+
+def cause(error):
+    """An operator-readable cause for a failure, without patient data."""
+    return (
+        str(error.detail) if isinstance(error, APIException) else type(error).__name__
+    )
 
 
 class CareUnavailable(APIException):
     status_code = 503
     default_detail = "CARE could not confirm the current clinical state. Check the connection and service account."
+
+
+class CareRefused(CareUnavailable):
+    """CARE answered 403: the service account lacks access to this record."""
 
 
 class CareWriteRejected(Exception):
@@ -277,6 +301,12 @@ class Care:
             return _SCAN_MULTIPLE
         if not 200 <= response.status_code < 300:
             if clinical_write and 400 <= response.status_code < 500:
+                log.warning(
+                    "CARE %s %s: HTTP %s, write rejected",
+                    method,
+                    _UUID.sub("{id}", path),
+                    response.status_code,
+                )
                 raise CareWriteRejected()
             status = response.status_code
             raise _unavailable(
@@ -286,11 +316,14 @@ class Care:
                 f"CARE refused access (HTTP {status}). Check the service account's role in this facility."
                 if status in {401, 403}
                 else f"CARE answered HTTP {status}. Try again. If it keeps happening, check CARE.",
+                CareRefused if status == 403 else None,
             )
         try:
             return response.json() if response.content else None
         except ValueError:
-            raise CareUnavailable() from None
+            raise _unavailable(
+                "unreadable JSON", method, path, CareUnavailable.default_detail
+            ) from None
 
     def pages(self, path, **filters):
         offset = 0
@@ -321,11 +354,12 @@ class Care:
         return result
 
     def label(self, accession):
+        """("found", (order, tube)), or a LOOKUP status and None."""
         if not isinstance(accession, str) or not 1 <= len(accession) <= 255:
-            return "blocked", None
+            return _unresolved("blocked", "not sent")
         if len(accession) < 5:
             # The stock endpoint schema requires at least five characters.
-            return "absent", None
+            return _unresolved("short", "not sent")
         tube = self.request(
             "POST",
             self.core + "specimen/retrieve_by_accession_identifier/",
@@ -334,24 +368,30 @@ class Care:
             scan=True,
         )
         if tube is None:
-            return "absent", None
+            return _unresolved("absent", 404)
         if tube is _SCAN_MULTIPLE:
+            # Shared sample IDs are supported; the caller reports any problem.
             return "multiple", None
-        if tube is _SCAN_BLOCKED or tube.get("accession_identifier") != accession:
-            return "blocked", None
+        if tube is _SCAN_BLOCKED:
+            return _unresolved("refused", 403)
+        if tube.get("accession_identifier") != accession:
+            return _unresolved("blocked", 200)
         sr = tube.get("service_request") or {}
         if _identity((sr.get("encounter") or {}).get("facility")) != self.facility:
-            return "blocked", None
-        order = self.order(sr["id"])
+            return _unresolved("other_facility", 200)
+        try:
+            order = self.order(sr["id"])
+        except CareRefused:
+            return _unresolved("order_unreadable", 403)
         if not order:
-            return "blocked", None
+            return _unresolved("order_unreadable", 404)
         same = [
             t
             for t in order.get("specimens") or []
             if t.get("accession_identifier") == accession
         ]
         if len(same) != 1 or _identity(same[0]) != _identity(tube):
-            return "blocked", None
+            return _unresolved("mismatch", 200)
         return "found", (order, same[0])
 
     def tube(self, accession):
@@ -480,6 +520,11 @@ class Care:
             json={"observations": [body]},
             clinical_write=True,
         )
+
+
+def _unresolved(status, http):
+    log.warning("CARE sample ID lookup: %s (HTTP %s)", status, http)
+    return status, None
 
 
 _local = threading.local()

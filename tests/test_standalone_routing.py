@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from standalone import clinical, services
 from standalone.activity_config import panel_fingerprint
-from standalone.care_api import CareUnavailable
+from standalone.care_api import CareRefused, CareUnavailable
 from standalone.clinical_models import BenchRoute, ScanCursor
 from standalone.clinical_results import NeedsReview, NotOrdered, _current_work, _match
 from standalone.models import (
@@ -483,6 +483,29 @@ class WorkerRoutingTests(TestCase):
         self.assertFalse(
             Assignment.objects.filter(service_request_id=stranger["id"]).exists()
         )
+
+    def test_refused_visit_orders_for_a_shared_sample_id_raise_one_issue_and_back_off(
+        self,
+    ):
+        self.binding(self.device, self.panel)
+        first_order, first = self.place(self.panel)
+        second_order, second = self.place(self.panel)
+        second_order["encounter"] = first_order["encounter"]
+        label = second["accession_identifier"] = first["accession_identifier"]
+        self.care.label.side_effect = lambda _label: ("multiple", None)
+        self.care.orders_for_encounter.side_effect = CareRefused("refused")
+        for _ in range(3):
+            clinical.reconcile_page(self.device)
+        self.care.orders_for_encounter.assert_called_once()
+        issue = Issue.objects.get(code="shared_sample_id", open=True)
+        self.assertIn(label, issue.detail)
+        self.assertIn("HTTP 403", issue.detail)
+        run = SimpleNamespace(device=self.device, accession=label, specimen_type="EDTA")
+        receipt = SimpleNamespace(captured_at=timezone.now(), metadata={})
+        with self.assertRaises(NeedsReview) as held:
+            _match(SimpleNamespace(run=run, code="WBC", receipt=receipt), {}, True)
+        self.assertEqual(str(held.exception), clinical.SHARED_REFUSED)
+        self.care.orders_for_encounter.assert_called_once()
 
     def test_unverifiable_accession_keeps_queue_and_blocks_transmission(self):
         self.binding(self.device, self.panel)
