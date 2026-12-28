@@ -13,6 +13,16 @@ LABCONNECT_DEMO = Env().bool("LABCONNECT_DEMO", default=False)
 LABCONNECT_TENANT = os.environ["LABCONNECT_TENANT"]
 LABCONNECT_FACILITY_ID = os.environ["LABCONNECT_FACILITY_ID"]
 LABCONNECT_FACILITY_NAME = os.getenv("LABCONNECT_FACILITY_NAME", "Laboratory")
+LABCONNECT_SILENCE_MINUTES = Env().int("LABCONNECT_SILENCE_MINUTES", default=30)
+try:
+    LABCONNECT_LAB_HOURS = [
+        int(h) % 24 for h in Env().list("LABCONNECT_LAB_HOURS", default=[], cast=str)
+    ] or None
+    assert LABCONNECT_LAB_HOURS is None or len(LABCONNECT_LAB_HOURS) == 2
+except (ValueError, AssertionError):
+    raise ImproperlyConfigured(
+        "Set LABCONNECT_LAB_HOURS to two UTC hours, for example 3,15."
+    ) from None
 CARE_WEB_URL = os.environ["CARE_WEB_URL"]
 DATABASES = {"default": Env.db_url_config(os.environ["LABCONNECT_DATABASE_URL"])}
 if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":

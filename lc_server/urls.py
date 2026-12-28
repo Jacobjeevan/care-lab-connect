@@ -1,12 +1,14 @@
 from django.conf import settings
 from django.db import connection
+from django.db.models import Max
 from django.http import JsonResponse
 from django.urls import include, path
 from django.views.decorators.http import require_safe
 
 from standalone import console
 from standalone.clinical_views import held
-from standalone.models import Issue
+from standalone.models import Device, Issue
+from standalone.services import silent_minutes
 from standalone.tasks import WORKER_NAME
 
 
@@ -25,6 +27,16 @@ def status(request):
         )
         worker = cursor.fetchone()[0]
     facility = settings.LABCONNECT_FACILITY_ID
+    devices = Device.objects.filter(
+        gateway__tenant=settings.LABCONNECT_TENANT,
+        gateway__facility_id=facility,
+        gateway__revoked=False,
+    ).annotate(last_receipt=Max("receipt__received_at"))
+    silent = [
+        {"name": d.name, "minutes": minutes}
+        for d in devices.order_by("name")
+        if (minutes := silent_minutes(d, d.last_receipt)) is not None
+    ]
     return JsonResponse(
         {
             "worker_running": worker,
@@ -38,6 +50,7 @@ def status(request):
             .values("run__accession", "run__device")
             .distinct()
             .count(),
+            "silent_devices": silent,
         }
     )
 

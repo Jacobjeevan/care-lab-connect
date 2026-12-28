@@ -1,5 +1,6 @@
 """Native HTML forms for the clinical bench use the normal scoped facility APIs."""
 
+from datetime import timedelta
 from html.parser import HTMLParser
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -151,7 +152,12 @@ class ClinicalConsoleTests(TestCase):
         status = Client().get("/health/status/")
         self.assertEqual(
             status.json(),
-            {"worker_running": False, "care_reachable": False, "held_samples": 2},
+            {
+                "worker_running": False,
+                "care_reachable": False,
+                "held_samples": 2,
+                "silent_devices": [],
+            },
         )
         self.assertNotIn(b"SAMPLE-PRIVATE", status.content)
         params = connection.get_connection_params()
@@ -163,6 +169,45 @@ class ClinicalConsoleTests(TestCase):
             # The test transaction would otherwise reuse its first activity snapshot.
             connection.cursor().execute("SELECT pg_stat_clear_snapshot()")
             self.assertTrue(Client().get("/health/status/").json()["worker_running"])
+
+    def test_silence_warns_only_with_waiting_work_after_the_window(self):
+        def silent():
+            return Client().get("/health/status/").json()["silent_devices"]
+
+        ago = timezone.now() - timedelta(minutes=45)
+        Device.objects.filter(pk=self.dev.pk).update(created_at=ago)
+        self.assertEqual(silent(), [], "work collected just now")
+        Assignment.objects.filter(pk=self.work.pk).update(created_at=ago)
+        self.assertEqual(silent(), [{"name": "Synthetic CBC", "minutes": 45}])
+        page = self.browser.get(
+            self.review.replace("clinical-review", "bench-overview")
+        )
+        self.assertContains(page, "No results for 45 min")
+        self.assertContains(page, "Check the middleware is open.")
+        self.assertNotIn(b"SAMPLE-PRIVATE", Client().get("/health/status/").content)
+        r = self.analyte("posted").receipt
+        Receipt.objects.filter(pk=r.pk).update(received_at=ago + timedelta(minutes=20))
+        self.assertEqual(silent(), [], "a result within the window")
+        Receipt.objects.filter(pk=r.pk).update(received_at=ago)
+        self.assertEqual(silent(), [{"name": "Synthetic CBC", "minutes": 45}])
+        Assignment.objects.filter(pk=self.work.pk).update(status="completed")
+        self.assertEqual(silent(), [], "no work waiting")
+
+    def test_silence_for_results_only_analyzers_uses_lab_hours(self):
+        Device.objects.filter(pk=self.dev.pk).update(
+            capabilities=["results"],
+            created_at=timezone.now() - timedelta(minutes=45),
+        )
+        hour = timezone.now().hour
+
+        def silent(hours):
+            with override_settings(LABCONNECT_LAB_HOURS=hours):
+                return Client().get("/health/status/").json()["silent_devices"]
+
+        self.assertEqual(silent(None), [])
+        self.assertEqual(len(silent([hour, (hour + 1) % 24])), 1)
+        self.assertEqual(len(silent([(hour + 23) % 24, hour + 1])), 1)
+        self.assertEqual(silent([(hour + 1) % 24, hour]), [])
 
     def test_native_order_report_provenance_and_private_filters(self):
         source = self.analyte("posted")

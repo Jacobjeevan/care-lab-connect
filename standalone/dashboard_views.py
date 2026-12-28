@@ -7,6 +7,7 @@ from . import activity_config, clinical
 from .http import operation
 from .models import Assignment, Device, Gateway, Issue, Mapping, Receipt, care_specimens
 from .operators import permissions, tenant
+from .services import silent_minutes
 
 
 def device_data(d):
@@ -72,6 +73,7 @@ def machine_row(device):
     telemetry = device.telemetry
     activities = activity_config.bound_summary(device)
     cursor = getattr(device, "scancursor", None)
+    last_receipt = records.values_list("received_at", flat=True).first()
     return {
         **device_data(device),
         "gateway_id": device.gateway_id,
@@ -86,7 +88,8 @@ def machine_row(device):
             "last_full_sync_at": cursor.completed_at if cursor else None,
         },
         "commissioning": commissioning_view(device),
-        "last_receipt": records.values_list("received_at", flat=True).first(),
+        "last_receipt": last_receipt,
+        "silent_minutes": silent_minutes(device, last_receipt),
         "queue_depth": pending.count() + int(telemetry.get("queue_depth", 0)),
         "oldest_pending": min(
             filter(
