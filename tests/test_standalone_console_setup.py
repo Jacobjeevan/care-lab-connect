@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core import signing
 from django.test import Client, TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase, APITransactionTestCase
@@ -17,10 +18,11 @@ from rest_framework.test import APITestCase, APITransactionTestCase
 from standalone.care_api import order_scope
 from standalone.clinical_models import TubeLink
 from standalone.clinical_results import process_receipt
+from standalone.edge_views import receive
+from standalone.http import digest
 from standalone.models import ActivityBinding, Audit, Device, Gateway, Mapping, Receipt
 from standalone.operators import role_names
 from standalone.tasks import reconcile
-from standalone.views import digest, receive
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -561,6 +563,19 @@ class OrderLocationTests(SetupActivities, APITestCase):
         )
         audit = Audit.objects.get(action="order_locations_changed")
         self.assertEqual(audit.details["locations"], [self.biochem])
+
+    def test_malformed_machine_is_rejected(self):
+        url = reverse("lc-locations", args=[ACTIVITY_FACILITY])
+        for machine, status in (
+            ("", 200),
+            (self.device.pk, 200),
+            (uuid4(), 404),
+            ("not-an-id", 400),
+        ):
+            with self.subTest(machine=machine):
+                self.assertEqual(
+                    self.browser.get(url, {"machine": machine}).status_code, status
+                )
 
     def test_mismatch_warning_appears_and_clears(self):
         self.panel["title"] = "LFT"
