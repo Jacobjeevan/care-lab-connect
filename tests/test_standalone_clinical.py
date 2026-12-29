@@ -16,11 +16,12 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITransactionTestCase
 
-from labconnect.protocol import get_profile
+from labconnect.protocol import ProtocolError, get_profile
 from standalone.care_api import LOOKUP, Care, CareRefused, CareUnavailable, Credentials
 from standalone.clinical import scoped as real_scoped
 from standalone.clinical_models import SourceAnalyte
 from standalone.clinical_results import (
+    AUTO_NUMBERED,
     REJECTED,
     NeedsReview,
     _apply,
@@ -28,7 +29,15 @@ from standalone.clinical_results import (
     process_receipt,
     retry_unknown_tube,
 )
-from standalone.models import Assignment, Audit, Device, Issue, Receipt
+from standalone.models import (
+    MIDDLEWARE_SEND,
+    WRONG_HEADER,
+    Assignment,
+    Audit,
+    Device,
+    Issue,
+    Receipt,
+)
 from standalone.operators import role_names
 from standalone.tasks import reconcile
 from tests.protocol._vectors import QUALITATIVE, qualitative_profile
@@ -993,6 +1002,72 @@ class ComponentRoundTrip(SetupActivities, APITransactionTestCase):
             case = self.client.get(self.base + f"clinical/cases/{row.pk}/").data
         self.assertFalse(case["can_reprocess"])
         self.assertEqual(case["reprocess_blocked"], LOOKUP["absent"])
+
+    def test_changed_activity_names_the_change_once_per_activity(self):
+        requirements = self.panel["observation_result_requirements"]
+        requirements.remove(self.diff)
+        requirements.append(self.observation("Plateletcrit", "urn-pct", "%"))
+        for _ in range(2):
+            status, receipt = self.receive([("WBC", "10.7", "10*9/L")])
+            self.assertEqual(status, "review")
+        self.assertEqual(
+            SourceAnalyte.objects.get(receipt=receipt).reason,
+            "The CBC test changed in CARE (observations added: Plateletcrit; "
+            "removed: GRAN, GRAN_PER, LYM, LYM_PER, MID, MID_PER). "
+            "Approve it again in Facility setup step 3.",
+        )
+        changed = Issue.objects.filter(code="activity_changed", open=True)
+        self.assertEqual(changed.count(), 1)
+        self.assertEqual(changed.get().receipt, None)
+
+    def test_header_reason_tells_a_middleware_send_from_a_wrong_setup(self):
+        middleware = b"\x0bMSH|^~\\&|LAB_ANALYZER|LAB|LIS|HOSP|20261226101500||ORU^R01|7|P|2.3.1\rOBR|1\x1c\r"
+        analyzer = middleware.replace(b"2.3.1\r", b"2.5||||0\r")
+        for wire, reason in ((middleware, MIDDLEWARE_SEND), (analyzer, WRONG_HEADER)):
+            receipt = Receipt.objects.create(
+                device=self.device,
+                profile=self.device.profile,
+                edge_id=uuid4(),
+                wire=wire,
+                digest=str(uuid4()),
+                captured_at=timezone.now(),
+            )
+            with patch(
+                "standalone.models.parse_result",
+                side_effect=ProtocolError("unsupported_header"),
+            ):
+                self.assertEqual(process_receipt(receipt.pk), "review")
+            self.assertEqual(Issue.objects.get(receipt=receipt).detail, reason)
+
+    def hold_absent(self, accession):
+        self.tube_known = False
+        self.tube["accession_identifier"] = accession
+        return self.receive([("WBC", "10.7", "10*9/L")])[1]
+
+    def test_consecutive_unknown_sample_ids_raise_one_auto_numbering_warning(self):
+        warned = Issue.objects.filter(code="auto_numbered_ids", open=True)
+        for accession in ("98806", "98807", "202612260004"):
+            self.hold_absent(accession)
+        self.assertFalse(warned.exists())
+        for accession in ("98808", "98809"):
+            self.hold_absent(accession)
+        self.assertEqual(list(warned.values_list("detail", flat=True)), [AUTO_NUMBERED])
+
+    def test_sample_page_shows_arrival_retries_and_the_last_care_answer(self):
+        self.actor.groups.add(
+            Group.objects.get_or_create(name=role_names()["review"])[0]
+        )
+        receipt = self.hold_absent("SYN-1960")
+        (row,) = self.client.get(
+            self.base + f"clinical/samples/{self.device.pk}/",
+            {"accession": "SYN-1960"},
+        ).data
+        receipt.refresh_from_db()
+        self.assertEqual(row["reason"], LOOKUP["absent"])
+        self.assertEqual(row["last_lookup"], "No specimen with this sample ID (404)")
+        self.assertEqual(row["retries"], 1)
+        self.assertEqual(row["next_retry"], receipt.metadata["retry_at"])
+        self.assertEqual(row["received_at"], receipt.received_at)
 
     def test_ignored_unmapped_test_is_kept_as_an_analyzer_record(self):
         url = self.base + f"devices/{self.device.pk}/ignore/"

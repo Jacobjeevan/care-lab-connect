@@ -6,6 +6,7 @@ from functools import lru_cache
 from importlib import resources
 
 from django.db import connection
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from rest_framework import serializers
@@ -206,6 +207,41 @@ def _binding(device, panel):
         )
         .first()
     )
+
+
+def activity_change(device, panel):
+    """Why the saved approval of this CARE activity no longer holds, or "" if it does."""
+    if not panel:
+        return ""
+    binding = (
+        current_bindings(device)
+        .filter(Q(activity_id=panel["id"]) | Q(slug=panel.get("slug", "")))
+        .first()
+    )
+    if not binding or _binding(device, panel):
+        return ""
+    defs = panel.get("observation_result_requirements") or []
+    approved = {key.partition("|")[0] for key in binding.assays}
+    added = [d.get("title") or d["id"] for d in defs if d["id"] not in approved]
+    current = {d["id"] for d in defs}
+    removed = sorted(
+        a.get("source_code") or "a test entered in CARE"
+        for key, a in binding.assays.items()
+        if key.partition("|")[0] not in current
+    )
+    changes = (("added", added), ("removed", removed))
+    named = "; ".join(f"{k}: {', '.join(v)}" for k, v in changes if v)
+    counted = ", ".join(f"{len(v)} {k}" for k, v in changes if v)
+    for what in (named, counted):
+        reason = (
+            f"The {binding.title} test changed in CARE "
+            f"({f'observations {what}' if what else 'its observation details changed'}). "
+            "Approve it again in Facility setup step 3."
+        )
+        # Hold reasons are stored in 240 characters.
+        if len(reason) <= 240:
+            return reason
+    return f"The {binding.title[:120]} test changed in CARE. Approve it again in Facility setup step 3."
 
 
 def activity_evidence(device, panel):

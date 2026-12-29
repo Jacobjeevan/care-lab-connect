@@ -1,17 +1,21 @@
 """Native HTML forms for the clinical bench use the normal scoped facility APIs."""
 
+from datetime import timedelta
 from html.parser import HTMLParser
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import psycopg
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from lc_server.settings import lab_hours
 from standalone import services
 from standalone.clinical_models import (
     BenchRoute,
@@ -151,7 +155,12 @@ class ClinicalConsoleTests(TestCase):
         status = Client().get("/health/status/")
         self.assertEqual(
             status.json(),
-            {"worker_running": False, "care_reachable": False, "held_samples": 2},
+            {
+                "worker_running": False,
+                "care_reachable": False,
+                "held_samples": 2,
+                "silent_devices": [],
+            },
         )
         self.assertNotIn(b"SAMPLE-PRIVATE", status.content)
         params = connection.get_connection_params()
@@ -163,6 +172,57 @@ class ClinicalConsoleTests(TestCase):
             # The test transaction would otherwise reuse its first activity snapshot.
             connection.cursor().execute("SELECT pg_stat_clear_snapshot()")
             self.assertTrue(Client().get("/health/status/").json()["worker_running"])
+
+    def test_silence_warns_only_with_waiting_work_after_the_window(self):
+        def silent():
+            return Client().get("/health/status/").json()["silent_devices"]
+
+        ago = timezone.now() - timedelta(minutes=45)
+        Device.objects.filter(pk=self.dev.pk).update(created_at=ago)
+        self.assertEqual(silent(), [], "work collected just now")
+        Assignment.objects.filter(pk=self.work.pk).update(created_at=ago)
+        self.assertEqual(silent(), [{"name": "Synthetic CBC", "minutes": 45}])
+        page = self.browser.get(
+            self.review.replace("clinical-review", "bench-overview")
+        )
+        self.assertContains(page, "No results for 45 min")
+        self.assertContains(page, "Check the middleware is open.")
+        self.assertNotIn(b"SAMPLE-PRIVATE", Client().get("/health/status/").content)
+        r = self.analyte("posted").receipt
+        Receipt.objects.filter(pk=r.pk).update(received_at=ago + timedelta(minutes=20))
+        self.assertEqual(silent(), [], "a result within the window")
+        Receipt.objects.filter(pk=r.pk).update(received_at=ago)
+        self.assertEqual(silent(), [{"name": "Synthetic CBC", "minutes": 45}])
+        Assignment.objects.filter(pk=self.work.pk).update(status="completed")
+        self.assertEqual(silent(), [], "no work waiting")
+
+    def test_silence_for_results_only_analyzers_uses_lab_hours(self):
+        today = timezone.now().replace(minute=0, second=0, microsecond=0)
+        Device.objects.filter(pk=self.dev.pk).update(
+            capabilities=["results"], created_at=today - timedelta(days=1)
+        )
+
+        def silent(hour):
+            with patch(
+                "django.utils.timezone.now", return_value=today.replace(hour=hour)
+            ):
+                return Client().get("/health/status/").json()["silent_devices"]
+
+        self.assertEqual(
+            settings.LABCONNECT_LAB_HOURS, [3, 12], "default 08:30-17:30 IST"
+        )
+        self.assertEqual(len(silent(6)), 1, "inside default hours")
+        self.assertEqual(silent(14), [], "outside default hours")
+        self.assertEqual(silent(12), [], "end hour is exclusive")
+        with override_settings(LABCONNECT_LAB_HOURS=lab_hours("off")):
+            self.assertEqual(silent(6), [], "turned off")
+        with override_settings(LABCONNECT_LAB_HOURS=lab_hours("20,4")):
+            self.assertEqual(len(silent(1)), 1, "hours past midnight")
+            self.assertEqual(silent(6), [])
+        self.assertIsNone(lab_hours(""))
+        self.assertIsNone(lab_hours(" OFF "))
+        with self.assertRaises(ImproperlyConfigured):
+            lab_hours("3")
 
     def test_native_order_report_provenance_and_private_filters(self):
         source = self.analyte("posted")

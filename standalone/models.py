@@ -1,5 +1,6 @@
 """Private Lab Connect ledger; CARE identifiers are external UUIDs, never database relationships."""
 
+import re
 import uuid
 from datetime import timedelta
 from functools import cached_property
@@ -178,6 +179,22 @@ def recent_results(device):
                 }
             )
     return rows
+
+
+MIDDLEWARE_SEND = "Sent from the middleware's Send sample button, not the analyzer. Resend from the analyzer (AutoChem: Sample Results → Send To LIS)."
+WRONG_HEADER = "The message header does not match this analyzer's setup (message type, processing ID, HL7 version or sample kind). Check the analyzer's LIS settings and the analyzer chosen in Facility setup."
+
+
+def parse_problem(raw, error, fallback):
+    """Plain words for why an analyzer message did not parse."""
+    if str(error) != "unsupported_header":
+        return fallback
+    msh = re.split(rb"[\r\n]", bytes(raw).lstrip(b"\x0b"))[0].decode("latin-1")
+    fields = msh.split("|") + [""] * 16  # MSH-n is index n-1
+    # The middleware's own send names itself (MSH-3) but leaves out MSH-16.
+    if fields[0] == "MSH" and fields[2].strip() and not fields[15].strip():
+        return MIDDLEWARE_SEND
+    return WRONG_HEADER
 
 
 class ActivityBinding(Record):
