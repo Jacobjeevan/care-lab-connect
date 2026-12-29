@@ -17,6 +17,7 @@ from django.db.models import Count, Max, Q
 from django.utils import timezone
 
 from .activity_config import (
+    activity_change,
     activity_evidence,
     activity_mapping_ids,
     activity_slugs,
@@ -628,25 +629,27 @@ def _project(device, owner, tube):
         eligible = valid_order(order, owner, tube) and order_in_scope(order)
         panel = care.panel(order) if eligible else None
         selection = activity_evidence(device, panel) if panel else None
-        stale_message = "Review and approve the current CARE activity requirements."
         if selection is not None:
             _lock_order(device, order)
+            title = device.activity_bindings.get(pk=selection).title
             Issue.objects.filter(
+                Q(detail__startswith=f"The {title} test changed in CARE")
+                # Raised per order before hold reasons named the change.
+                | Q(
+                    detail="Review and approve the current CARE activity "
+                    f"requirements. Order {order['id']}."
+                ),
                 device=device,
                 code="activity_changed",
                 open=True,
-                detail=f"{stale_message} Order {order['id']}.",
             ).update(
                 open=False, resolution="The current activity matches the approval."
             )
-        elif (
-            panel
-            and device.activity_bindings.filter(
-                Q(activity_id=panel["id"]) | Q(slug=panel.get("slug", "")),
-                retired_at__isnull=True,
-            ).exists()
-        ):
-            warn(device, "activity_changed", order, stale_message)
+        elif panel and (changed := activity_change(device, panel)):
+            # One issue per activity, however many orders and results it holds.
+            Issue.objects.get_or_create(
+                device=device, code="activity_changed", detail=changed, open=True
+            )
         assays = _assays(device, owner, order, tube, panel, selection)
         # Stock CARE offers the current resource and modification timestamp. The
         # timestamp fences changed-and-restored order state observed between polls.

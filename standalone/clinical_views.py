@@ -10,7 +10,8 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from .clinical import identity, scoped, tube_for
+from .care_api import LOOKUP
+from .clinical import SHARED_VISITS, identity, scoped, tube_for
 from .clinical_models import BenchRoute, SourceAnalyte, TubeAlias, TubeLink
 from .clinical_results import decide, preview, retry_sample
 from .http import validated
@@ -269,6 +270,20 @@ def samples(request, facility_id):
     )
 
 
+# What CARE answered at the last sample lookup, as the stored hold reason records it.
+CARE_SAID = {
+    LOOKUP["absent"]: "No specimen with this sample ID (404)",
+    LOOKUP["refused"]: "Refused the lookup (403)",
+    LOOKUP["multiple"]: "Several specimens share this sample ID",
+    LOOKUP["short"]: "Not asked: the sample ID is under 5 characters",
+    LOOKUP["other_facility"]: "The specimen is at another facility",
+    LOOKUP["order_unreadable"]: "Specimen found, but its order could not be read",
+    LOOKUP["mismatch"]: "Specimen found, but not on its order exactly once",
+    LOOKUP["blocked"]: "Not asked, or a different specimen came back",
+    SHARED_VISITS: "The sample ID is on more than one patient visit",
+}
+
+
 @api_view(["GET"])
 def sample(request, facility_id, device_id):
     f = operator_scope(request, facility_id, "review")
@@ -282,6 +297,9 @@ def sample(request, facility_id, device_id):
                 "value": r.source.get("raw_value") or str(r.source.get("value") or ""),
                 "unit": r.source.get("unit") or "",
                 "original_value": r.original_value,
+                "retries": int(r.receipt.metadata.get("tube_retries", 0)),
+                "next_retry": r.receipt.metadata.get("retry_at"),
+                "last_lookup": CARE_SAID.get(r.reason, ""),
             }
             for r in held(f)
             .filter(run__device_id=device_id, run__accession=accession)

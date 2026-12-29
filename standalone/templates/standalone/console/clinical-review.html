@@ -9,14 +9,14 @@
     <p><a href="{{ list_url }}">Back to all samples on hold</a></p>
     <div class="panel-head"><h2 id="clinical-cases-heading">Sample {{ sample.accession }} · {{ sample.instrument }}</h2><span class="badge">{{ cases|length }} held</span></div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Held results for sample {{ sample.accession }}" id="sample-tests"><table>
-      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Analyzer test</th><th scope="col">Analyzer value</th><th scope="col">Original CARE value</th><th scope="col">Action</th></tr></thead>
+      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Analyzer test</th><th scope="col">Analyzer value</th><th scope="col">Original CARE value</th><th scope="col">Arrived</th><th scope="col">Lookups retried</th><th scope="col">Action</th></tr></thead>
       {% for g in reasons %}<tbody>
-        <tr><th scope="rowgroup" colspan="5">{{ g.reason }}<small>{{ g.rows|length }} held · <a class="btn-link" href="{{ g.select_url }}">Select all with this reason<span class="sr-only">: {{ g.reason }}</span></a></small></th></tr>
+        <tr><th scope="rowgroup" colspan="7">{{ g.reason }}<small>{% if g.rows.0.last_lookup %}CARE at the last lookup: {{ g.rows.0.last_lookup }} · {% endif %}{{ g.rows|length }} held · <a class="btn-link" href="{{ g.select_url }}">Select all with this reason<span class="sr-only">: {{ g.reason }}</span></a></small></th></tr>
         {% for r in g.rows %}<tr><td><input type="checkbox" name="selected" value="{{ r.id }}" form="sample-batch" id="select-{{ r.id }}"{% if r.reason == select %} checked{% endif %}><label class="sr-only" for="select-{{ r.id }}">Select {{ r.code }}</label></td>
-          <th scope="row">{{ r.code }}</th><td>{{ r.value }} {{ r.unit }}</td><td>{% if r.original_value %}{{ r.original_value.value }} {{ r.original_value.unit.code }}{% else %}None recorded{% endif %}</td>
+          <th scope="row">{{ r.code }}</th><td>{{ r.value }} {{ r.unit }}</td><td>{% if r.original_value %}{{ r.original_value.value }} {{ r.original_value.unit.code }}{% else %}None recorded{% endif %}</td><td>{{ r.received_at|display_time }}</td><td>{{ r.retries }}{% if r.next_retry %} · next {{ r.next_retry|display_time }}{% endif %}</td>
           <td><form method="post" action="{{ section_url }}#case-preview">{% csrf_token %}<input type="hidden" name="action" value="case-preview"><input type="hidden" name="analyte_id" value="{{ r.id }}"><button type="submit" class="btn-link">Preview result<span class="sr-only"> for {{ r.code }} on sample {{ sample.accession }}</span></button></form></td>
         </tr>{% endfor %}
-      </tbody>{% empty %}<tbody><tr><td class="muted" colspan="5">No results from this sample are waiting for a decision.</td></tr></tbody>{% endfor %}
+      </tbody>{% empty %}<tbody><tr><td class="muted" colspan="7">No results from this sample are waiting for a decision.</td></tr></tbody>{% endfor %}
     </table></div>
     {% if cases %}<div class="row"><form id="sample-batch" method="post" action="{{ section_url }}#batch-preview">{% csrf_token %}<input type="hidden" name="action" value="batch-preview"><button type="submit" class="btn btn-secondary">Review selected tests</button></form>
       <form method="post" action="{{ section_url }}">{% csrf_token %}<input type="hidden" name="action" value="sample-retry"><button type="submit" class="btn btn-secondary" aria-describedby="sample-retry-help">Retry this sample now</button></form></div>
