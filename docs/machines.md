@@ -10,7 +10,7 @@ Each column describes one instrument operation. **Simulated** means the release 
 
 | Model and firmware | Connection | Results | Barcode query | Order push | Cancel | Update | Corrections |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Athenese-Dx ALTA ADX-AUTOCHEM-200](../profiles/adx-autochem-200-v1.json)<br><code>unknown</code> | MLLP/TCP | Draft | No | No | No | No | No |
+| [Athenese-Dx ALTA ADX-AUTOCHEM-200](../profiles/adx-autochem-200-v1.json)<br><code>unknown</code> | MLLP/TCP | Bench-verified | No | No | No | No | No |
 | [Athenese-Dx ADX-HEME-340](../profiles/adx-heme-340-v1.json)<br><code>V1.3.1.45 T2</code> | MLLP/TCP | Bench-verified | Draft | No | No | No | No |
 | [OHC Reference CBC](../profiles/cbc-hl7-v1.json)<br><code>sim-1.0</code> | MLLP/TCP | Simulated | Simulated | Simulated | No | No | Simulated |
 | [OHC Reference Chemistry](../profiles/chem-astm-v1.json)<br><code>sim-1.0</code> | ASTM serial | Simulated | No | No | No | No | Simulated |
