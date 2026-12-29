@@ -6,13 +6,16 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import psycopg
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from lc_server.settings import lab_hours
 from standalone import services
 from standalone.clinical_models import (
     BenchRoute,
@@ -194,20 +197,32 @@ class ClinicalConsoleTests(TestCase):
         self.assertEqual(silent(), [], "no work waiting")
 
     def test_silence_for_results_only_analyzers_uses_lab_hours(self):
+        today = timezone.now().replace(minute=0, second=0, microsecond=0)
         Device.objects.filter(pk=self.dev.pk).update(
-            capabilities=["results"],
-            created_at=timezone.now() - timedelta(minutes=45),
+            capabilities=["results"], created_at=today - timedelta(days=1)
         )
-        hour = timezone.now().hour
 
-        def silent(hours):
-            with override_settings(LABCONNECT_LAB_HOURS=hours):
+        def silent(hour):
+            with patch(
+                "django.utils.timezone.now", return_value=today.replace(hour=hour)
+            ):
                 return Client().get("/health/status/").json()["silent_devices"]
 
-        self.assertEqual(silent(None), [])
-        self.assertEqual(len(silent([hour, (hour + 1) % 24])), 1)
-        self.assertEqual(len(silent([(hour + 23) % 24, hour + 1])), 1)
-        self.assertEqual(silent([(hour + 1) % 24, hour]), [])
+        self.assertEqual(
+            settings.LABCONNECT_LAB_HOURS, [3, 12], "default 08:30-17:30 IST"
+        )
+        self.assertEqual(len(silent(6)), 1, "inside default hours")
+        self.assertEqual(silent(14), [], "outside default hours")
+        self.assertEqual(silent(12), [], "end hour is exclusive")
+        with override_settings(LABCONNECT_LAB_HOURS=lab_hours("off")):
+            self.assertEqual(silent(6), [], "turned off")
+        with override_settings(LABCONNECT_LAB_HOURS=lab_hours("20,4")):
+            self.assertEqual(len(silent(1)), 1, "hours past midnight")
+            self.assertEqual(silent(6), [])
+        self.assertIsNone(lab_hours(""))
+        self.assertIsNone(lab_hours(" OFF "))
+        with self.assertRaises(ImproperlyConfigured):
+            lab_hours("3")
 
     def test_native_order_report_provenance_and_private_filters(self):
         source = self.analyte("posted")
