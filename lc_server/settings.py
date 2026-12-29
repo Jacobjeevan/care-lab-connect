@@ -92,13 +92,13 @@ REST_FRAMEWORK = {
 }
 USE_TZ = True
 # Storage stays UTC; this is the lab's zone for display and local dates.
-TIME_ZONE = os.getenv("LABCONNECT_TIME_ZONE") or "Asia/Kolkata"
+TIME_ZONE = os.getenv("LABCONNECT_TIME_ZONE") or "UTC"
 try:
     zoneinfo.ZoneInfo(TIME_ZONE)
 except (zoneinfo.ZoneInfoNotFoundError, ValueError):
     raise ImproperlyConfigured(
         f"LABCONNECT_TIME_ZONE={TIME_ZONE!r} is not a known time zone."
-        " Use an IANA name such as Asia/Kolkata."
+        " Use an IANA name like Region/City."
     ) from None
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 TEMPLATES = [

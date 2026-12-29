@@ -5,7 +5,6 @@ import getpass
 import json
 import os
 import secrets
-import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -13,26 +12,6 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID, uuid4
-
-# shortcut: only the zones of current and nearby labs; add a row before installing elsewhere.
-WINDOWS_ZONES = {
-    "India Standard Time": "Asia/Kolkata",
-    "Sri Lanka Standard Time": "Asia/Colombo",
-    "Nepal Standard Time": "Asia/Kathmandu",
-    "Bangladesh Standard Time": "Asia/Dhaka",
-    "UTC": "UTC",
-}
-
-
-def windows_zone(name):
-    if name in WINDOWS_ZONES:
-        return WINDOWS_ZONES[name]
-    print(
-        f"Unknown Windows time zone {name!r}: using Asia/Kolkata."
-        " Change LABCONNECT_TIME_ZONE in labconnect.env if that is wrong.",
-        file=sys.stderr,
-    )
-    return "Asia/Kolkata"
 
 
 class SetupError(Exception):
@@ -264,9 +243,6 @@ def configure(destination):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--windows-zone"] and len(sys.argv) == 3:
-        print(windows_zone(sys.argv[2]))
-        sys.exit()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "output", type=Path, help="new environment file in a private directory"

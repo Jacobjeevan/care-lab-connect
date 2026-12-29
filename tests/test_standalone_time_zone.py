@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 
 from django.test import SimpleTestCase, override_settings
 
-from deploy.standalone import configure
 from standalone.templatetags.console_display import display_time
 
 
@@ -26,7 +25,7 @@ def startup_zone(value):
 class TimeZoneTest(SimpleTestCase):
     def test_startup_setting(self):
         self.assertEqual(startup_zone("Asia/Colombo").stdout.strip(), "Asia/Colombo")
-        self.assertEqual(startup_zone(None).stdout.strip(), "Asia/Kolkata")
+        self.assertEqual(startup_zone(None).stdout.strip(), "UTC")
         for bad in ("Mars/Olympus", "../etc"):
             run = startup_zone(bad)
             self.assertNotEqual(run.returncode, 0)
@@ -38,8 +37,3 @@ class TimeZoneTest(SimpleTestCase):
         self.assertEqual(display_time(when), "05 Jan 2026, 14:05 IST")
         self.assertEqual(display_time(when.isoformat()), "05 Jan 2026, 14:05 IST")
         self.assertEqual(display_time(None), "—")
-
-    def test_windows_zone_maps_to_iana(self):
-        self.assertEqual(configure.windows_zone("India Standard Time"), "Asia/Kolkata")
-        self.assertEqual(configure.windows_zone("UTC"), "UTC")
-        self.assertEqual(configure.windows_zone("Unknown Zone"), "Asia/Kolkata")
