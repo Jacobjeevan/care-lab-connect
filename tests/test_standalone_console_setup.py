@@ -325,12 +325,12 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
         self.remote.locations.return_value = []
         return self.browser.get(self.url.replace("step=4", f"step={step}"))
 
-    def receipt(self, status, days=0):
+    def receipt(self, status, days=0, wire=ORIGINAL):
         item = Receipt.objects.create(
             device=self.device,
             profile=self.device.profile,
             edge_id=uuid4(),
-            wire=self.ORIGINAL,
+            wire=wire,
             digest=uuid4().hex,
             captured_at=timezone.now(),
             status=status,
@@ -389,6 +389,19 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
             Audit.objects.filter(action="commissioning_test", subject=live.pk).exists()
         )
         self.assertNotContains(self.page(4), "has every test still missing")
+
+    def test_mismatch_names_the_analyzer_test_actually_received(self):
+        self.crea["permitted_unit"]["code"] = "umol/L"
+        Receipt.objects.filter(pk=self.source.pk).update(
+            received_at=timezone.now() - timedelta(days=20)
+        )
+        self.receipt(
+            "processed", wire=self.ORIGINAL.replace(b"|10|CREATSR|", b"|26|CREA|")
+        )
+        preview = self.preview(self.selection(self.panels["kft"])).json()
+        reason = preview["activities"][0]["observations"][0]["reason"]
+        self.assertIn("analyzer CREA_2R sends mg/dL on SER", reason)
+        self.assertNotIn("analyzer CREA sends", reason)
 
     def test_step5_names_each_untested_match_before_the_form(self):
         Device.objects.filter(pk=self.device.pk).update(

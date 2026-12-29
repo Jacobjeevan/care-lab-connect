@@ -640,6 +640,12 @@ class SiteChoices(SetupActivities, APITestCase):
         self.assertEqual(Mapping.objects.filter(definition_id=ratio["id"]).count(), 0)
         self.device.refresh_from_db()
         self.assertEqual(manual_definitions(self.device, self.panel), {ratio["id"]})
+        # Reopening step 3 keeps the saved choice instead of matching it again.
+        reopened = self.preview(self.selection(self.panel)).json()
+        self.assertEqual(
+            reopened["activities"][0]["observations"][1]["status"], "manual"
+        )
+        self.assertEqual(reopened["blockers"], [])
         tested = {
             "specimen_type": "EDTA",
             "analytes": [{"code": "WBC", "unit": "10*3/uL"}],

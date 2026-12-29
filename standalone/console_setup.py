@@ -11,9 +11,9 @@ from labconnect.protocol import get_profile
 
 from .activity_config import MANUAL, current_bindings, expectations, tested_in
 from .console import ConsoleError
-from .models import Device
+from .models import Device, recent_results
 from .operators import operator_identifier
-from .setup_views import go_live_blockers, recent_results
+from .setup_views import go_live_blockers
 from .templatetags.console_display import timestamp
 
 PROFILE_IDS = (

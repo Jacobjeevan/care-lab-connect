@@ -18,7 +18,7 @@ from . import activity_config, clinical, services
 from .care_api import scope_ids, uuid_text
 from .dashboard_views import commissioning_view, device_data
 from .http import audit_device, digest, locked_device, operation, validated
-from .models import Device, Gateway, OrderScope, ProfileHold, Receipt, parse_for
+from .models import Device, Gateway, OrderScope, ProfileHold, Receipt, readable
 from .operators import operator_identifier, tenant
 
 
@@ -96,38 +96,6 @@ def register_device(request, facility):
     device = Device.objects.create(gateway=gate, **data)
     audit_device(request, device, "device_bound", device.id, profile=device.profile)
     return Response(device_data(device))
-
-
-def readable(device, receipt):
-    """The parsed result, or None if this analyzer's profile can't read it."""
-    try:
-        return parse_for(device, device.profile, bytes(receipt.wire))
-    except ProtocolError:
-        return None
-
-
-def recent_results(device):
-    """Readable results from the last 14 days, newest first, with what each carries."""
-    since = timezone.now() - timedelta(days=14)
-    rows = []
-    # shortcut: parses at most 50 messages per page view; store parsed codes if that gets slow.
-    for receipt in Receipt.objects.filter(
-        device=device, profile=device.profile, received_at__gte=since
-    ).order_by("-received_at")[:50]:
-        preview = readable(device, receipt)
-        if preview:
-            rows.append(
-                {
-                    "id": receipt.id,
-                    "received_at": receipt.received_at,
-                    "accession": preview["accession"],
-                    "carried": {
-                        (a["code"], a["unit"], preview["specimen_type"])
-                        for a in preview["analytes"]
-                    },
-                }
-            )
-    return rows
 
 
 @operation("POST", "review")

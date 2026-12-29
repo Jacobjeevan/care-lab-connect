@@ -14,7 +14,13 @@ from rest_framework.exceptions import ValidationError
 from labconnect.inputs import Input
 from labconnect.protocol import get_profile
 
-from .models import ActivityBinding, Mapping, SpecimenAlias, care_specimens
+from .models import (
+    ActivityBinding,
+    Mapping,
+    SpecimenAlias,
+    care_specimens,
+    recent_results,
+)
 from .services import Conflict, audit
 
 
@@ -298,7 +304,14 @@ def _load_panel(care, ref):
 
 
 def _observation(
-    device, definition, specimens, inventory, effective, override, component=None
+    device,
+    definition,
+    specimens,
+    inventory,
+    effective,
+    override,
+    received,
+    component=None,
 ):
     did = str(definition["id"])
     target = component or definition
@@ -389,16 +402,22 @@ def _observation(
     if chosen and chosen in choices:
         row.update(source_code=chosen, status=status)
     elif not choices or override:
-        # The analyzer test the operator picked, else the ones coded like the CARE test.
-        sent = [
+        coded = {
+            key
+            for key, coding in codings.items()
+            if coding == {"system": source_system, "code": code}
+        }
+        # Coded like the CARE test, or a variant of one such as CREA_2R for CREA.
+        related = [
             a
             for a in inventory
-            if a["code"] == override
-            or (
-                not override
-                and codings.get(a["code"]) == {"system": source_system, "code": code}
-            )
+            if a["code"] in coded or a["code"].partition("_")[0] in coded
         ]
+        sent = (
+            [a for a in inventory if a["code"] == override]
+            if override
+            else [a for a in related if a["code"] in received] or related
+        )
         row.update(
             status="conflict",
             reason=_mismatch(row["title"], unit, specimens, inventory, sent),
@@ -484,6 +503,7 @@ def _plan(device, data, user):
             "This gateway is revoked. Clear its selections or re-enroll the gateway before assigning activities."
         )
     remote_definitions = {}
+    received = {code for r in recent_results(device) for code, _, _ in r["carried"]}
     for ref in sorted(data["activities"], key=lambda r: str(r["id"])):
         if care is None:
             care = scoped(device.gateway.facility_id)
@@ -496,6 +516,7 @@ def _plan(device, data, user):
             spec["choosable"] = spec["type"] not in raw_specimens
         pid = panel["id"]
         fingerprints[pid] = panel_fingerprint(panel)
+        saved = _binding(device, panel)
         observations = []
         for definition in panel.get("observation_result_requirements") or []:
             slug = definition["slug"]
@@ -511,13 +532,20 @@ def _plan(device, data, user):
             did = str(definition["id"])
             for component in definition.get("component") or [None]:
                 key = row_key(did, component_code(component))
+                # A saved "Not from this machine" stays so until the operator changes it.
+                kept = (
+                    MANUAL
+                    if saved and saved.assays.get(key, {}).get("manual")
+                    else None
+                )
                 row = _observation(
                     device,
                     definition,
                     specimens,
                     inventory,
                     effective,
-                    overrides.get(key),
+                    overrides.get(key) or kept,
+                    received,
                     component,
                 )
                 observed_ids.add(key)
