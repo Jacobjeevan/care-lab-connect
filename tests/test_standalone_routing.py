@@ -653,7 +653,7 @@ class WorkerTrafficTests(RoutingCase):
         self.assertEqual(self.care.label.call_count, 4)
         issue = Issue.objects.get(device=self.device, code="work_sync_failed")
         self.assertTrue(issue.open)
-        self.assertIn("can't read it", issue.detail)
+        self.assertIn("refused the lookup (403)", issue.detail)
         self.assertFalse(Issue.objects.filter(code="order_sync_failed").exists())
         self.care.label.side_effect = lambda label: ("found", self.care.tube(label))
         self.passes(120)

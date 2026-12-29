@@ -3213,6 +3213,14 @@
                         "format": "uuid",
                         "type": "string"
                       },
+                      "last_lookup": {
+                        "type": "string"
+                      },
+                      "next_retry": {
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "original_value": {
                         "nullable": true,
                         "type": "object"
@@ -3227,6 +3235,9 @@
                       "received_at": {
                         "format": "date-time",
                         "type": "string"
+                      },
+                      "retries": {
+                        "type": "integer"
                       },
                       "unit": {
                         "type": "string"
@@ -3245,7 +3256,10 @@
                       "received_at",
                       "value",
                       "unit",
-                      "original_value"
+                      "original_value",
+                      "retries",
+                      "next_retry",
+                      "last_lookup"
                     ],
                     "type": "object"
                   },

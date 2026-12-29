@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from labconnect.protocol import ProtocolError, get_profile
 
-from .activity_config import activity_evidence, component_code
+from .activity_config import activity_change, activity_evidence, component_code
 from .care_api import LOOKUP, CareUnavailable, CareWriteRejected, order_in_scope
 from .clinical import (
     SHARED_VISITS,
@@ -42,6 +42,7 @@ from .models import (
     Mapping,
     Receipt,
     parse_for,
+    parse_problem,
 )
 from .services import Conflict, active, audit
 
@@ -108,6 +109,10 @@ TUBE_UNKNOWN = (
 # Hold reasons a later lookup can clear: CARE may get the tube, the access or the fix.
 TUBE_RETRY = {
     TUBE_UNKNOWN,
+    # Earlier wording of the absent, shared and refused lookups.
+    "CARE has no specimen with this sample ID. Check the ID on the tube, and that the sample was collected in CARE.",
+    "Several specimens in CARE share this sample ID and none is on an order Lab Connect can see. Give each tube its own sample ID in CARE.",
+    "The sample is in CARE but the Lab Connect service account can't read it. Add the lab's organisation to the patient's encounter, or put the order's location under the lab's organisation.",
     SHARED_VISITS,
     *(text for key, text in LOOKUP.items() if key not in {"short", "blocked"}),
 }
@@ -189,6 +194,11 @@ def _match(row, parsed, allow_new):
                 raise NotOrdered(
                     "Not ordered for this tube. Kept as an analyzer record only."
                 )
+        for owner, tube in pairs:
+            # The sync above read this panel already, so this is no extra CARE call.
+            if valid_order(owner, owner, tube) and order_in_scope(owner):
+                if changed := activity_change(dev, care.panel(owner)):
+                    raise NeedsReview(changed)
         raise NeedsReview(
             "Check the ordered test, its test match and the exact run. No single current order matches this result."
         )
@@ -880,10 +890,14 @@ def process_receipt(receipt_id):
             return receipt.status
         try:
             parsed = parse_for(receipt.device, receipt.profile, bytes(receipt.wire))
-        except ProtocolError:
+        except ProtocolError as exc:
             _issue(
                 receipt,
-                "The analyzer data does not match its approved profile. Check the selected host mode.",
+                parse_problem(
+                    receipt.wire,
+                    exc,
+                    "The analyzer data does not match its approved profile. Check the selected host mode.",
+                ),
             )
             receipt.status = "review"
             receipt.save(update_fields=["status"])
@@ -966,6 +980,8 @@ def _process(receipt, parsed):
                     _issue(receipt, member.reason)
                 _finish(member)
     held = SourceAnalyte.objects.filter(receipt=receipt, disposition="review")
+    if held.filter(reason=LOOKUP["absent"]).exists():
+        _auto_numbered(receipt, run)
     receipt.status = (
         "review"
         if held.exists()
@@ -997,6 +1013,32 @@ def _process(receipt, parsed):
     receipt.metadata = metadata
     receipt.save(update_fields=["status", "metadata"])
     return receipt.status
+
+
+AUTO_NUMBERED = "Sample IDs look auto-numbered: enter or scan the CARE sample ID on the analyzer (ADX-340: next-sample-ID setting Manual Entry; AutoChem: overwrite Sample ID on Sample Register)."
+
+
+def _auto_numbered(receipt, run):
+    """Warn once when unknown sample IDs from one analyzer count up minutes apart."""
+    if not (run.accession.isascii() and run.accession.isdigit()):
+        return
+    near = SourceAnalyte.objects.filter(
+        run__device=run.device,
+        disposition="review",
+        reason=LOOKUP["absent"],
+        receipt__received_at__gte=receipt.received_at - timedelta(minutes=15),
+        receipt__received_at__lte=receipt.received_at + timedelta(minutes=15),
+    ).values_list("run__accession", flat=True)
+    ids = {int(a) for a in near if a.isascii() and a.isdigit()}
+    low = high = int(run.accession)
+    while low - 1 in ids:
+        low -= 1
+    while high + 1 in ids:
+        high += 1
+    if high - low >= 2:
+        Issue.objects.get_or_create(
+            device=run.device, code="auto_numbered_ids", detail=AUTO_NUMBERED, open=True
+        )
 
 
 def retry_unknown_tube(receipt_id, any_reason=False):

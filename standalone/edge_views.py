@@ -22,7 +22,7 @@ from labconnect.protocol import ProtocolError, get_profile
 from . import services
 from .dashboard_views import device_data
 from .http import digest, encoded, validated
-from .models import Attempt, Device, Gateway, Issue, Receipt, parse_for
+from .models import Attempt, Device, Gateway, Issue, Receipt, parse_for, parse_problem
 from .operators import facility_uuid, tenant
 
 
@@ -127,13 +127,17 @@ def receive(device, data):
             preview = parse_for(device, device.profile, raw)
             item.metadata = {**meta, "preview": preview}
             item.status = "commissioning"
-        except ProtocolError:
+        except ProtocolError as exc:
             item.status = "review"
             Issue.objects.create(
                 device=device,
                 receipt=item,
                 code="commissioning_parse",
-                detail="The test receipt does not match the selected profile. Verify the device host mode.",
+                detail=parse_problem(
+                    raw,
+                    exc,
+                    "The test receipt does not match the selected profile. Verify the device host mode.",
+                ),
             )
         item.save(update_fields=["metadata", "status"])
     return {"receipt_id": item.id, "status": item.status}

@@ -23,10 +23,10 @@ LOGIN_RETRY = 60
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 # Why a sample ID did not resolve to one specimen on a readable order in this facility.
 LOOKUP = {
-    "absent": "CARE has no specimen with this sample ID. Check the ID on the tube, and that the sample was collected in CARE.",
+    "absent": "CARE has no specimen with this sample ID yet (will retry). If it stays held, check the ID on the tube and that the sample was collected in CARE.",
     "short": "CARE needs sample IDs of at least 5 characters. Check the sample ID the analyzer sent.",
-    "multiple": "Several specimens in CARE share this sample ID and none is on an order Lab Connect can see. Give each tube its own sample ID in CARE.",
-    "refused": "The sample is in CARE but the Lab Connect service account can't read it. Add the lab's organisation to the patient's encounter, or put the order's location under the lab's organisation.",
+    "multiple": "Several CARE specimens share this sample ID, and none is on an order Lab Connect can see. Give each tube its own sample ID in CARE.",
+    "refused": "CARE refused the lookup (403). Check the Lab Connect service account's role on the department of the patient's encounter, or add the lab's organisation to the encounter.",
     "other_facility": "This sample ID belongs to a specimen at another CARE facility.",
     "order_unreadable": "CARE found the specimen but Lab Connect can't read its order. Check the order still exists and the service account can read it.",
     "mismatch": "CARE's specimen for this sample ID is not on its order exactly once. Check the specimen and order in CARE.",
