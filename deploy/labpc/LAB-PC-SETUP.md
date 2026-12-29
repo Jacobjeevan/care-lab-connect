@@ -31,6 +31,8 @@ Everything runs on this PC: the server (in Docker), local HTTPS at `https://loca
    - The analyzer port (ADX-340: `2575`).
 5. The console opens at `https://localhost`.
 
+2-setup also saves this PC's time zone as `LABCONNECT_TIME_ZONE` (for example `Asia/Kolkata`) so the console and gateway logs show local time. Set the Windows time zone before running it. To change it later, edit that line in `labconnect.env` and run 2-setup again.
+
 If 2-setup fails, fix the reported problem and run it again. Finished steps are skipped.
 
 If double-clicking does nothing or closes at once, run the scripts from an admin PowerShell in this folder:

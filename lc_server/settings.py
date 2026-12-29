@@ -1,6 +1,7 @@
 """Lab Connect settings. This process has no CARE database connection."""
 
 import os
+import zoneinfo
 
 from django.core.exceptions import ImproperlyConfigured
 from environ import Env
@@ -90,7 +91,15 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
 }
 USE_TZ = True
-TIME_ZONE = "UTC"
+# Storage stays UTC; this is the lab's zone for display and local dates.
+TIME_ZONE = os.getenv("LABCONNECT_TIME_ZONE") or "Asia/Kolkata"
+try:
+    zoneinfo.ZoneInfo(TIME_ZONE)
+except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+    raise ImproperlyConfigured(
+        f"LABCONNECT_TIME_ZONE={TIME_ZONE!r} is not a known time zone."
+        " Use an IANA name such as Asia/Kolkata."
+    ) from None
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 TEMPLATES = [
     {

@@ -101,7 +101,13 @@ try {
             throw 'The "Public Lab Connect URL" must be https://localhost on this PC. Run 2-setup again and enter exactly that.'
         }
     }
-    Write-Host "Settings in $EnvFile"
+    if (-not (Select-String -Path $EnvFile -Pattern '^LABCONNECT_TIME_ZONE=' -Quiet)) {
+        $zone = & (Find-Exe 'py.exe') -3 (Join-Path $Src 'deploy\standalone\configure.py') --windows-zone (Get-TimeZone).Id
+        Check 'Reading the time zone'
+        $nl = if ((Get-Content $EnvFile -Raw) -match "\n$") { '' } else { "`r`n" }
+        Add-Content -Path $EnvFile -Value "${nl}LABCONNECT_TIME_ZONE=`"$zone`"" -Encoding ascii
+    }
+    Write-Host "Settings in $EnvFile ($((Select-String -Path $EnvFile -Pattern '^LABCONNECT_TIME_ZONE=').Line))"
 
     Step 'Start the server (first run builds it, which takes several minutes)'
     Dc up --build -d
