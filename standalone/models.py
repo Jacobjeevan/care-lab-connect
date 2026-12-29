@@ -2,13 +2,15 @@
 
 import re
 import uuid
+from datetime import timedelta
 from functools import cached_property
 
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
-from labconnect.protocol import parse_result
+from labconnect.protocol import ProtocolError, parse_result
 
 
 class Record(models.Model):
@@ -145,6 +147,38 @@ def parse_for(device, profile, raw):
     code = parsed.get("specimen_type")
     parsed["specimen_type"] = care_specimens(device).get(code, code)
     return parsed
+
+
+def readable(device, receipt):
+    """The parsed result, or None if this analyzer's profile can't read it."""
+    try:
+        return parse_for(device, device.profile, bytes(receipt.wire))
+    except ProtocolError:
+        return None
+
+
+def recent_results(device):
+    """Readable results from the last 14 days, newest first, with what each carries."""
+    since = timezone.now() - timedelta(days=14)
+    rows = []
+    # shortcut: parses at most 50 messages per page view; store parsed codes if that gets slow.
+    for receipt in Receipt.objects.filter(
+        device=device, profile=device.profile, received_at__gte=since
+    ).order_by("-received_at")[:50]:
+        preview = readable(device, receipt)
+        if preview:
+            rows.append(
+                {
+                    "id": receipt.id,
+                    "received_at": receipt.received_at,
+                    "accession": preview["accession"],
+                    "carried": {
+                        (a["code"], a["unit"], preview["specimen_type"])
+                        for a in preview["analytes"]
+                    },
+                }
+            )
+    return rows
 
 
 MIDDLEWARE_SEND = "Sent from the middleware's Send sample button, not the analyzer. Resend from the analyzer (AutoChem: Sample Results → Send To LIS)."

@@ -15,14 +15,12 @@
     <div><button class="btn" name="action" value="review-requirements">Next: match tests</button></div>
   </form>
 {% endif %}
-{% if not plan and analyzer_tests and permissions.approve and not revoked %}
-  <form method="post" class="stack" aria-label="Analyzer tests to ignore">
-    {% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
-    <fieldset class="stack"><legend>Analyzer tests not matched to CARE</legend>
-      <p class="muted">The analyzer sends these, but no CARE test uses them. Tick the ones CARE never needs: they are kept as analyzer records instead of waiting in Clinical review.</p>
-      {% for t in analyzer_tests %}<label><input type="checkbox" name="ignore" value="{{ t.code }}"{% if t.ignored %} checked{% endif %}> Ignore <strong>{{ t.code }}</strong></label>{% endfor %}
-    </fieldset>
-    <div><button class="btn btn-secondary" name="action" value="save-ignored">Save ignored tests</button></div>
-  </form>
-{% endif %}
-{% if not plan and machine.activities %}<div><a class="btn btn-secondary" href="{{ next_url }}">Keep the saved tests and continue</a></div>{% endif %}
+{% if received_unmatched or matched_unreceived %}<section class="card" aria-labelledby="seen-heading">
+  <div class="card-head"><h3 id="seen-heading">What the analyzer sent in the last 14 days</h3></div>
+  <div class="card-body stack">
+    {% if received_unmatched %}<p><strong>Received but not matched or ignored:</strong> {{ received_unmatched|join:", " }}<br><small class="muted">Match each to a CARE test, or tick Ignore when matching. Until then these results wait in Clinical review.</small></p>{% endif %}
+    {% if matched_unreceived %}<div><strong>Matched but not received yet</strong> <small class="muted">Check the analyzer runs these and sends them, or set them to Not from this machine.</small>
+      <ul>{% for m in matched_unreceived %}<li><strong>{{ m.code }}</strong> · {% for e in m.expects %}{% include "standalone/console/setup_expects.html" %}{% if not forloop.last %}; {% endif %}{% endfor %}</li>{% endfor %}</ul></div>{% endif %}
+  </div>
+</section>{% endif %}
+{% if not plan and machine.activities %}<div><a class="btn-link" href="{{ next_url }}">Next step</a></div>{% endif %}

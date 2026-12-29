@@ -18,7 +18,7 @@ from . import activity_config, clinical, services
 from .care_api import scope_ids, uuid_text
 from .dashboard_views import commissioning_view, device_data
 from .http import audit_device, digest, locked_device, operation, validated
-from .models import Device, Gateway, OrderScope, ProfileHold, Receipt
+from .models import Device, Gateway, OrderScope, ProfileHold, Receipt, readable
 from .operators import operator_identifier, tenant
 
 
@@ -103,13 +103,11 @@ def commission(request, facility, pk):
     device = locked_device(facility, pk)
     data = validated(inputs.CommissionInput, request)
     receipt = get_object_or_404(
-        Receipt,
-        device=device,
-        profile=device.profile,
-        pk=data["receipt_id"],
-        status="commissioning",
+        Receipt, device=device, profile=device.profile, pk=data["receipt_id"]
     )
-    preview = receipt.metadata["preview"]
+    preview = readable(device, receipt)
+    if not preview:
+        raise ValidationError("This analyzer’s settings can’t read that result.")
     if not data["connection_ok"] or preview["accession"] != data["barcode"]:
         raise ValidationError(
             "Use the scanned barcode from the test receipt and confirm the connection."
@@ -146,40 +144,65 @@ def commission(request, facility, pk):
     return Response(commissioning_view(device))
 
 
+def go_live_blockers(device, level):
+    """Why this analyzer can't go live at this level, in words the operator can act on.
+
+    Each blocker is {"text"}, plus "expects" (what CARE expects) for an untested match.
+    """
+    bindings = list(activity_config.current_bindings(device))
+    if not bindings:
+        return [
+            {"text": "No CARE tests are saved yet: choose and save them in step 3."}
+        ]
+    expects = activity_config.expectations(bindings)
+    blockers = []
+    untested = set(expects) - activity_config.tested_in(device.commissioning)
+    for code, unit, specimen in sorted(untested):
+        care = expects[code, unit, specimen]
+        names = ", ".join(f"CARE {e.get('title', e['activity'])}" for e in care)
+        blockers.append(
+            {
+                "text": f"{code} ({unit}, {specimen}) is matched in step 3 to "
+                f"{names}, but no test sample carries it: check a sample that has "
+                "it in step 4, or set it to Not from this machine in step 3.",
+                "expects": care,
+            }
+        )
+    texts = []
+    if not expects:
+        texts.append(
+            "Every CARE test is set to Not from this machine: match at least one "
+            "to an analyzer test in step 3."
+        )
+    if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
+        texts.append(
+            "Simulated activation requires the synthetic CARE demo environment."
+        )
+    evidence = get_profile(device.profile)["capabilities"]
+    if any(evidence[c]["evidence"] == "draft" for c in device.capabilities):
+        texts.append(
+            "Complete software qualification for every selected direction before activation."
+        )
+    elif level == "bench_verified" and any(
+        evidence[c]["evidence"] != "bench-verified" for c in device.capabilities
+    ):
+        texts.append(
+            "This analyzer model hasn’t been checked on a real analyzer for the "
+            "selected directions, so it can’t go live with a sign-off yet."
+        )
+    return blockers + [{"text": t} for t in texts]
+
+
 @operation("POST", "approve")
 def activate(request, facility, pk):
     device = locked_device(facility, pk)
     data = validated(inputs.ActivateInput, request)
     level = data["level"]
-    verified = commissioning_view(device)
-    bindings = list(activity_config.current_bindings(device))
-    if not bindings:
-        raise ValidationError(
-            "Select this machine’s CARE activities and approve their assays before activation."
-        )
-    if not activity_config.covered_by_test(verified, (b.assays for b in bindings)):
-        raise ValidationError(
-            "Record a test receipt that includes the selected assays, units and specimen."
-        )
-    if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
-        raise ValidationError(
-            "Simulated activation requires the synthetic CARE demo environment."
-        )
+    blockers = go_live_blockers(device, level)
+    if blockers:
+        raise ValidationError([b["text"] for b in blockers])
     profile = get_profile(device.profile)
-    if any(
-        profile["capabilities"][c]["evidence"] == "draft" for c in device.capabilities
-    ):
-        raise ValidationError(
-            "Complete software qualification for every selected direction before activation."
-        )
     if level == "bench_verified":
-        if any(
-            profile["capabilities"][c]["evidence"] != "bench-verified"
-            for c in device.capabilities
-        ):
-            raise ValidationError(
-                "This profile has no bench qualification for the selected directions."
-            )
         signed = inputs.BenchEvidence(
             data=data.get("evidence", {}),
             context={

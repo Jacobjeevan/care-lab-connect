@@ -6,10 +6,10 @@
     {% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="review_state" value="{{ review_state }}">
     {% for activity in plan.activities %}
       <section class="card" aria-labelledby="activity-{{ forloop.counter }}">
-        <div class="card-head"><h4 id="activity-{{ forloop.counter }}">{{ activity.title }}</h4>{% if activity.version %}<span class="muted">v{{ activity.version }}</span>{% endif %}</div>
+        <div class="card-head"><h4 id="activity-{{ forloop.counter }}">{% care_link "activity" activity.slug activity.title %}</h4>{% if activity.version %}<span class="muted">v{{ activity.version }}</span>{% endif %}</div>
         <div class="card-body">
           {% for s in activity.specimens %}<dl class="facts specimen">
-            <dt>CARE specimen</dt><dd>{{ s.title }} <span class="muted">{{ s.type }}</span></dd>
+            <dt>CARE specimen</dt><dd>{% care_link "specimen" s.slug s.title %} <span class="muted">{{ s.type }}</span></dd>
             {% if s.choosable %}<dt>{% if plan.specimen_options|length == 1 %}Analyzer specimen{% else %}<label for="specimen-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">Analyzer specimen</label>{% endif %}</dt>
             <dd>{% if plan.specimen_options|length == 1 %}<input type="hidden" name="specimen_{{ s.type }}" value="{{ plan.specimen_options.0 }}">{{ plan.specimen_options.0 }} <span class="muted">· the only specimen this analyzer reports</span>
               {% else %}<select id="specimen-{{ forloop.parentloop.counter }}-{{ forloop.counter }}" name="specimen_{{ s.type }}" aria-describedby="specimen-{{ forloop.parentloop.counter }}-{{ forloop.counter }}-hint"><option value="">Choose analyzer specimen</option>{% for code in plan.specimen_options %}<option{% if code == s.chosen %} selected{% endif %}>{{ code }}</option>{% endfor %}</select>
@@ -18,8 +18,8 @@
           <div class="table-wrap"><table class="requirements" aria-label="Results in CARE for {{ activity.title }}">
             <thead><tr><th scope="col">Result in CARE</th><th scope="col">CARE unit</th><th scope="col">Analyzer test</th><th scope="col">Status</th></tr></thead>
             <tbody>{% for o in activity.observations %}<tr>
-              <th scope="row">{{ o.title }}<small>{{ o.code }}</small></th>
-              <td>{{ o.unit|default:"Unspecified" }}{% if o.method %}<small>{{ o.method }}</small>{% endif %}</td>
+              <th scope="row">{% care_link "observation" o.slug o.title %}<small>{{ o.code }}{% if o.data_type %} · {{ o.data_type }}{% endif %}</small></th>
+              <td>{{ o.unit|default:"Unspecified" }}{% if o.unit_display and o.unit_display != o.unit %}<small>{{ o.unit_display }}</small>{% endif %}{% if o.method %}<small>{{ o.method }}</small>{% endif %}</td>
               <td><select aria-label="Analyzer test for {{ o.title }}" name="assay_{{ o.key }}"><option value="">{% if o.choices %}Choose analyzer test{% else %}No matching analyzer test{% endif %}</option>{% for code in o.choices %}<option{% if code == o.source_code %} selected{% endif %}>{{ code }}</option>{% endfor %}<option value="{{ manual }}"{% if o.status == "manual" %} selected{% endif %}>Not from this machine (enter in CARE)</option></select></td>
               <td><span class="badge{% if o.status == "approved" %} success{% elif o.status == "matched" %} info{% elif o.status == "conflict" or o.status == "select" %} warning{% endif %}">{{ o.status|status_label }}</span>{% if o.reason %}<small>{{ o.reason }}</small>{% endif %}</td>
             </tr>{% endfor %}</tbody>
@@ -30,6 +30,10 @@
       <div class="alert"><strong>Remove all tests from this analyzer</strong><p>Saving with no tests stops its results going to CARE automatically.</p>
       <label><input type="checkbox" name="confirm_release" value="yes" required> Remove all tests and stop sending this analyzer’s results to CARE automatically</label></div>
     {% endfor %}
+    {% if ignore_tests %}<fieldset class="stack"><legend>Analyzer tests not matched to CARE</legend>
+      <p class="muted">The analyzer sends these, but no CARE test above uses them. Match them above, or tick the ones CARE never needs: they are kept as analyzer records instead of waiting in Clinical review.</p>
+      <div class="row">{% for t in ignore_tests %}<label><input type="checkbox" name="ignore" value="{{ t.code }}"{% if t.ignored %} checked{% endif %}> Ignore <strong>{{ t.code }}</strong></label>{% endfor %}</div>
+    </fieldset>{% endif %}
     {% if plan.blockers %}<div class="alert" role="alert"><strong>Fix these before saving</strong><ul>{% for item in plan.blockers %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
     <div class="row">
       {% if not revoked %}<button class="btn btn-secondary" name="action" value="edit-selection" formnovalidate>Choose different tests</button>{% endif %}

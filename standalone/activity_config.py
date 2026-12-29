@@ -15,7 +15,13 @@ from rest_framework.exceptions import ValidationError
 from labconnect.inputs import Input
 from labconnect.protocol import get_profile
 
-from .models import ActivityBinding, Mapping, SpecimenAlias, care_specimens
+from .models import (
+    ActivityBinding,
+    Mapping,
+    SpecimenAlias,
+    care_specimens,
+    recent_results,
+)
 from .services import Conflict, audit
 
 
@@ -334,7 +340,14 @@ def _load_panel(care, ref):
 
 
 def _observation(
-    device, definition, specimens, inventory, effective, override, component=None
+    device,
+    definition,
+    specimens,
+    inventory,
+    effective,
+    override,
+    received,
+    component=None,
 ):
     did = str(definition["id"])
     target = component or definition
@@ -342,6 +355,7 @@ def _observation(
     source_system, code, _ = _coding(target.get("code"))
     unit_system, unit, _ = _coding(target.get("permitted_unit"))
     method = _coding(definition.get("method"))[1]
+    kind = target.get("permitted_data_type")
     row = {
         "id": did,
         "key": row_key(did, part),
@@ -351,6 +365,9 @@ def _observation(
         "system": source_system,
         "code": code,
         "unit": unit,
+        "unit_display": (target.get("permitted_unit") or {}).get("display", ""),
+        "data_type": kind,
+        "slug": definition["slug"],
         "method": method,
         "source_code": "",
         "status": "select",
@@ -359,7 +376,6 @@ def _observation(
     if override == MANUAL:
         row.update(status="manual", source_code=MANUAL)
         return row
-    kind = target.get("permitted_data_type")
     # Qualitative results (e.g. "MTB DETECTED") post as text, matched only to unitless assays.
     measured = kind == "quantity" and unit_system == "http://unitsofmeasure.org"
     qualitative = kind in {"string", "text"} and not unit
@@ -387,6 +403,7 @@ def _observation(
         if a["unit"] == unit and (not types or types == {a["specimen"]})
     ]
     row["choices"] = choices
+    codings = clinical_codes().get(device.profile, {})
     prior = {
         m.source_code
         for m in effective.values()
@@ -395,7 +412,6 @@ def _observation(
         and m.method == method
         and m.source_code in choices
     }
-    codings = clinical_codes().get(device.profile, {})
     matched = [
         key
         for key in choices
@@ -422,25 +438,63 @@ def _observation(
     if chosen and chosen in choices:
         row.update(source_code=chosen, status=status)
     elif not choices or override:
-        row.update(status="conflict", reason=_mismatch(unit, types, inventory))
+        coded = {
+            key
+            for key, coding in codings.items()
+            if coding == {"system": source_system, "code": code}
+        }
+        # Coded like the CARE test, or a variant of one such as CREA_2R for CREA.
+        related = [
+            a
+            for a in inventory
+            if a["code"] in coded or a["code"].partition("_")[0] in coded
+        ]
+        sent = (
+            [a for a in inventory if a["code"] == override]
+            if override
+            else [a for a in related if a["code"] in received] or related
+        )
+        row.update(
+            status="conflict",
+            reason=_mismatch(row["title"], unit, specimens, inventory, sent),
+        )
     else:
         row["reason"] = "Choose the machine assay for this CARE observation."
     return row
 
 
-def _mismatch(unit, types, inventory):
-    """Say which side differs, so the operator can tell a unit problem from a specimen one."""
-    wanted = f"CARE expects {unit or 'no unit'}"
+def _mismatch(title, unit, specimens, inventory, sent):
+    """Say both sides, so the operator can tell a unit problem from a specimen one."""
+    places = " or ".join(f"{s['title']} ({s['type']})" for s in specimens)
+    wanted = f"CARE {title} expects {unit or 'no unit'}" + (
+        f" on {places}" if places else ""
+    )
+    if sent:
+        return (
+            wanted
+            + "; "
+            + "; ".join(
+                f"analyzer {a['code']} sends {a['unit'] or 'no unit'} on {a['specimen']}"
+                for a in sent[:3]
+            )
+            + (
+                ". Choose the analyzer specimen above"
+                if any(a["unit"] == unit for a in sent)
+                else ". Change the unit in CARE"
+            )
+            + ", or choose Not from this machine."
+        )
+    types = {s["type"] for s in specimens}
     on_specimen = [a for a in inventory if not types or types == {a["specimen"]}]
     if not on_specimen:
         return (
             wanted
-            + ", but the machine reports nothing on that specimen. Choose the machine specimen above."
+            + ", but the analyzer reports nothing on that specimen. Choose the analyzer specimen above."
         )
     units = sorted({a["unit"] for a in on_specimen})
     return (
         wanted
-        + f"; the machine sends {', '.join(units[:6])}."
+        + f"; the analyzer sends {', '.join(units[:6])} on {', '.join(sorted(types))}."
         + " Change the unit in CARE, or choose Not from this machine."
     )
 
@@ -485,6 +539,7 @@ def _plan(device, data, user):
             "This gateway is revoked. Clear its selections or re-enroll the gateway before assigning activities."
         )
     remote_definitions = {}
+    received = {code for r in recent_results(device) for code, _, _ in r["carried"]}
     for ref in sorted(data["activities"], key=lambda r: str(r["id"])):
         if care is None:
             care = scoped(device.gateway.facility_id)
@@ -497,6 +552,7 @@ def _plan(device, data, user):
             spec["choosable"] = spec["type"] not in raw_specimens
         pid = panel["id"]
         fingerprints[pid] = panel_fingerprint(panel)
+        saved = _binding(device, panel)
         observations = []
         for definition in panel.get("observation_result_requirements") or []:
             slug = definition["slug"]
@@ -512,13 +568,20 @@ def _plan(device, data, user):
             did = str(definition["id"])
             for component in definition.get("component") or [None]:
                 key = row_key(did, component_code(component))
+                # A saved "Not from this machine" stays so until the operator changes it.
+                kept = (
+                    MANUAL
+                    if saved and saved.assays.get(key, {}).get("manual")
+                    else None
+                )
                 row = _observation(
                     device,
                     definition,
                     specimens,
                     inventory,
                     effective,
-                    overrides.get(key),
+                    overrides.get(key) or kept,
+                    received,
                     component,
                 )
                 observed_ids.add(key)
@@ -624,18 +687,40 @@ def _mapping_ids(device, user, row, assay, effective):
     return ids
 
 
-def covered_by_test(commissioning, groups):
-    tested = {
-        (a["code"], a["unit"], a.get("specimen", commissioning.get("specimen_type")))
-        for a in commissioning.get("analytes", [])
-    }
-    required = {
+def expectations(bindings):
+    """What CARE expects for each (analyzer test, unit, specimen) the saved tests read."""
+    found: dict[tuple, list] = {}
+    for b in bindings:
+        for v in b.assays.values():
+            if not v.get("manual"):
+                found.setdefault(
+                    (v["source_code"], v["unit"], v["specimen"]), []
+                ).append(
+                    {"activity": b.title, "activity_slug": b.slug, **v.get("care", {})}
+                )
+    return found
+
+
+def required_by(groups):
+    """Each (analyzer test, unit, specimen) the saved CARE tests read from the machine."""
+    return {
         (v["source_code"], v["unit"], v["specimen"])
         for group in groups
         for v in group.values()
         if not v.get("manual")
     }
-    return bool(required) and required <= tested
+
+
+def tested_in(commissioning):
+    return {
+        (a["code"], a["unit"], a.get("specimen", commissioning.get("specimen_type")))
+        for a in commissioning.get("analytes", [])
+    }
+
+
+def covered_by_test(commissioning, groups):
+    required = required_by(groups)
+    return bool(required) and required <= tested_in(commissioning)
 
 
 def approve(device, data, user):
@@ -672,6 +757,17 @@ def approve(device, data, user):
                 "method": row["method"],
                 "specimen": assay["specimen"],
                 "mapping_ids": _mapping_ids(device, user, row, assay, effective),
+                # Shown in Facility setup next to the analyzer test; no CARE call needed later.
+                "care": {
+                    **{
+                        k: row[k]
+                        for k in ("title", "slug", "unit", "unit_display", "data_type")
+                    },
+                    "specimens": [
+                        {k: s[k] for k in ("title", "slug", "type")}
+                        for s in panel["specimens"]
+                    ],
+                },
                 **({"component": row["component"]} if row["component"] else {}),
             }
         old = previous.pop(pid, None)

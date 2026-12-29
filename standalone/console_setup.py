@@ -9,10 +9,11 @@ from django.utils import timezone
 
 from labconnect.protocol import get_profile
 
-from .activity_config import MANUAL
+from .activity_config import MANUAL, current_bindings, expectations, tested_in
 from .console import ConsoleError
-from .models import Device, Mapping
+from .models import Device, recent_results
 from .operators import operator_identifier
+from .setup_views import go_live_blockers
 from .templatetags.console_display import timestamp
 
 PROFILE_IDS = (
@@ -96,17 +97,6 @@ def _machine_page(dashboard, api, machine, query="", selected=None, catalog=True
     context = {"machine": machine, "activity_query": query}
     if not machine:
         return context
-    device = Device.objects.get(pk=machine["id"])
-    mapped = set(
-        Mapping.objects.filter(device=device, direction="result").values_list(
-            "source_code", flat=True
-        )
-    )
-    context["analyzer_tests"] = [
-        {"code": a["code"], "ignored": a["code"] in device.ignored_codes}
-        for a in get_profile(device.profile)["assays"]
-        if a["code"] not in mapped
-    ]
     state = machine["automation"]["state"]
     context["revoked"] = state == "revoked"
     if not dashboard["permissions"]["approve"] or state == "revoked" or not catalog:
@@ -206,6 +196,17 @@ def _review(request, dashboard, api, machine, state):
             choices[row["key"]] = row["source_code"] or ""
     # The row already shows its reason; the summary only names it.
     plan["blockers"] = [shown.get(b, b) for b in plan["blockers"]]
+    matched = set(choices.values())
+    ignored = Device.objects.get(pk=machine["id"]).ignored_codes
+    unmatched = (
+        [
+            a["code"]
+            for a in get_profile(machine["profile"])["assays"]
+            if a["code"] not in matched
+        ]
+        if state["selected"]
+        else []
+    )
     state.update(
         user=str(request.user.pk),
         machine=str(machine["id"]),
@@ -213,11 +214,17 @@ def _review(request, dashboard, api, machine, state):
         token=plan["preview_token"],
         revision=plan["expected_revision"],
         blocked=bool(plan["blockers"]),
+        unmatched=unmatched,
     )
     context = _machine_page(
         dashboard, api, machine, state["query"], state["selected"], catalog=False
     )
-    context.update(plan=plan, manual=MANUAL, review_state=_stamp(state, "setup-review"))
+    context.update(
+        plan=plan,
+        manual=MANUAL,
+        review_state=_stamp(state, "setup-review"),
+        ignore_tests=[{"code": c, "ignored": c in ignored} for c in unmatched],
+    )
     return context
 
 
@@ -266,6 +273,7 @@ def _machine_action(request, dashboard, api):
         return _machine_page(dashboard, api, machine, state["query"], state["selected"])
     if set(choices) != set(state["choices"]):
         _fail("Reload the complete mapping review.")
+    _save_ignored(api, machine, state.get("unmatched", []), post.getlist("ignore"))
     # A save on a blocked review re-checks it rather than failing at the API.
     if changed or state["blocked"]:
         state["picks"].update(choices.items() - state["choices"].items())
@@ -280,6 +288,14 @@ def _machine_action(request, dashboard, api):
     if not state["selected"] and post.get("confirm_release") != "yes":
         _fail("Confirm removing all tests before saving.")
     return _approve(api, machine, state)
+
+
+def _save_ignored(api, machine, shown, ticked):
+    """Ignore the ticked analyzer tests among those shown; leave the rest as saved."""
+    before = Device.objects.get(pk=machine["id"]).ignored_codes
+    after = sorted((set(before) - set(shown)) | (set(ticked) & set(shown)))
+    if after != sorted(before):
+        api.post("lc-ignore", pk=machine["id"], data={"codes": after})
 
 
 def _approve(api, machine, state):
@@ -405,14 +421,14 @@ def _facility_page(dashboard, api, params, catalog=True, step=None):
         _machine_page(dashboard, api, machine, query, catalog=catalog and step == 3)
     )
     gateway_names = {str(g["id"]): g["name"] for g in dashboard["gateways"]}
+    device = Device.objects.get(pk=machine["id"])
+    if step in {3, 4}:
+        context.update(_results_context(device, step))
+    if step == 5 and machine["status"] == "draft":
+        level = "simulated" if dashboard["demo"] else "bench_verified"
+        context["live_blockers"] = go_live_blockers(device, level)
     context.update(
         gateway_name=gateway_names.get(str(machine["gateway_id"])),
-        test_receipts=[
-            r
-            for r in dashboard["receipts"]
-            if str(r["device_id"]) == str(machine["id"])
-            and r["status"] == "commissioning"
-        ],
         machine_profile=model,
         unverified=[
             c
@@ -424,6 +440,39 @@ def _facility_page(dashboard, api, params, catalog=True, step=None):
         today=timezone.localdate().isoformat(),
     )
     return context
+
+
+def _results_context(device, step):
+    """What recent results carry, against the tests matched in step 3."""
+    results = recent_results(device)
+    expects = expectations(current_bindings(device))
+    required = set(expects)
+    if step == 3:
+        received = {code for r in results for code, _, _ in r["carried"]}
+        return {
+            "received_unmatched": sorted(
+                received - {code for code, _, _ in required} - set(device.ignored_codes)
+            ),
+            "matched_unreceived": [
+                {"code": key[0], "expects": expects[key]}
+                for key in sorted(required)
+                if key[0] not in received
+            ],
+        }
+    missing = required - tested_in(device.commissioning)
+    return {
+        "still_missing": [
+            {"key": key, "expects": expects[key]} for key in sorted(missing)
+        ],
+        "test_receipts": [
+            {
+                **r,
+                "covers": sorted({code for code, _, _ in r["carried"] & required}),
+                "complete": bool(missing) and missing <= r["carried"],
+            }
+            for r in results
+        ],
+    }
 
 
 def _settings_page(dashboard, connect=False):
@@ -468,19 +517,8 @@ def _facility_action(request, dashboard, api):
             "inspect-receipt": "review",
             "test-copy": "review",
             "activate": "approve",
-            "save-ignored": "approve",
         }.get(op, "manage"),
     )
-    if op == "save-ignored":
-        machine = _find(
-            dashboard["devices"],
-            post.get("machine"),
-            "Choose a machine at this facility.",
-        )
-        api.post("lc-ignore", pk=machine["id"], data={"codes": post.getlist("ignore")})
-        return api.redirect(
-            "Ignored analyzer tests saved.", machine=machine["id"], step=3
-        )
     if op == "enroll":
         issue = api.post("lc-enroll", data={"name": post.get("name", "")})
         return {"issued": issue}
@@ -679,7 +717,7 @@ def page_context(request, tab, dashboard, api, catalog=True, step=None):
         if (
             context.get("step") == 4
             and request.method == "GET"
-            and not context["test_receipts"]
+            and not context.get("test_receipts")
         ):
             context["auto_refresh"] = True
         return context

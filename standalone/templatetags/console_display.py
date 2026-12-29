@@ -1,9 +1,12 @@
 """Formatting shared by the server-rendered laboratory console."""
 
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from django import template
+from django.conf import settings
 from django.utils.dateparse import parse_datetime
+from django.utils.html import format_html
 
 from labconnect.protocol import ProtocolError, get_profile
 
@@ -99,3 +102,33 @@ def elapsed(when, now):
     if minutes < 1440:
         return f"{minutes // 60} hr"
     return f"{minutes // 1440} d"
+
+
+CARE_PAGES = {
+    "activity": "activity_definitions",
+    "observation": "observation_definitions",
+    "specimen": "specimen_definitions",
+}
+
+
+def care_definition_url(kind, slug):
+    """CARE's own page for a definition; care_fe routes take the full slug."""
+    from standalone.console_clinical import care_origin
+
+    origin = care_origin()
+    if not origin or not slug:
+        return ""
+    facility = settings.LABCONNECT_FACILITY_ID
+    return f"{origin}/facility/{facility}/settings/{CARE_PAGES[kind]}/{quote(slug, safe='')}"
+
+
+@register.simple_tag
+def care_link(kind, slug, title):
+    url = care_definition_url(kind, slug)
+    if not url:
+        return title
+    return format_html(
+        '<a href="{}" target="_blank" rel="noopener noreferrer">{}<span class="sr-only"> (opens CARE in a new tab)</span></a>',
+        url,
+        title,
+    )
