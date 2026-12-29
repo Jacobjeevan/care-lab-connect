@@ -44,6 +44,7 @@ from .models import (
     parse_for,
     parse_problem,
 )
+from .result_types import UNIT_CHANGED, post_value
 from .services import Conflict, active, audit
 
 
@@ -287,23 +288,12 @@ def _value(row, definition):
     }
     if source["flags"] and source["flags"] not in flags:
         raise NeedsReview("The analyzer flag is not approved for this analyzer test.")
-    if source["value_type"] == "missing" or source["comparator"]:
-        raise NeedsReview(
-            "Check the missing or limit value (< or >) from the analyzer before posting to CARE."
-        )
-    unit = target.get("permitted_unit") or {}
-    if source["unit"] != row.mapping.unit or source["unit"] != unit.get("code", ""):
-        raise NeedsReview(
-            "The analyzer unit and the approved CARE unit differ. Review the test match."
-        )
-    kind = target["permitted_data_type"]
-    if source["value_type"] == "numeric" and kind in {"quantity", "decimal", "integer"}:
-        if kind == "integer" and not source["value"].lstrip("+-").isdigit():
-            raise NeedsReview("CARE expects a whole number for this result.")
-        return {"value": source["value"], **({"unit": unit} if unit else {})}
-    if source["value_type"] in {"text", "coded"} and kind in {"text", "string"}:
-        return {"value": source["value"]}
-    raise NeedsReview("This kind of analyzer value needs clinical review.")
+    if source["unit"] != row.mapping.unit:
+        raise NeedsReview(UNIT_CHANGED)
+    value, reason = post_value(definition["title"], target, source)
+    if reason:
+        raise NeedsReview(reason)
+    return value
 
 
 def _previous(care, order, definition_id):

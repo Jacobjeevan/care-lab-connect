@@ -311,8 +311,47 @@ class ActivityApprovals(SetupActivities, APITestCase):
             (rows[mtb["id"]]["status"], rows[mtb["id"]]["choices"]),
             ("select", ["MTB", "MTB_TRACE", "RIF"]),
         )
-        # Text with a unit is neither a measured nor a qualitative definition.
+        # Text with a unit takes only tests in that unit; this machine has none in %.
         self.assertEqual(rows[united["id"]]["status"], "conflict")
+
+    def test_choices_follow_care_data_type_and_unit(self):
+        def typed(kind, unit):
+            d = self.observation(kind, "urn-" + kind, unit)
+            d["permitted_data_type"] = kind
+            if not unit:
+                d.pop("permitted_unit")
+            return d
+
+        decimal, integer = typed("decimal", "g/dL"), typed("integer", "10*3/uL")
+        string, choice = typed("string", ""), typed("choice", "")
+        self.panel["observation_result_requirements"] = [
+            self.wbc,
+            decimal,
+            integer,
+            string,
+            choice,
+        ]
+        rows = {
+            r["id"]: r
+            for r in self.preview(self.selection(self.panel)).json()["activities"][0][
+                "observations"
+            ]
+        }
+        self.assertEqual(rows[decimal["id"]]["choices"], ["HGB"])
+        self.assertEqual(rows[integer["id"]]["choices"], ["WBC", "PLT"])
+        # A text observation with no unit can take a numeric test; the unit goes in the text.
+        self.assertEqual(rows[string["id"]]["choices"], ["WBC", "HGB", "PLT"])
+        self.assertEqual(
+            (rows[choice["id"]]["status"], rows[choice["id"]]["reason"]),
+            (
+                "conflict",
+                "CARE choice is choice; analyzer results post only to number or text observations.",
+            ),
+        )
+        self.assertEqual(
+            rows[self.wbc["id"]]["reason"],
+            "CARE White cells is a number; analyzer WBC sends 10*3/uL — posts numbers, holds '<'/'>' and text.",
+        )
 
     def test_catalog_preview_approval_and_persistent_replay(self):
         catalog = self.client.get(self.base + "activities/?title=CBC")
