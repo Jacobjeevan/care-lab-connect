@@ -9,7 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core import signing
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -23,6 +23,7 @@ from standalone.http import digest
 from standalone.models import ActivityBinding, Audit, Device, Gateway, Mapping, Receipt
 from standalone.operators import role_names
 from standalone.tasks import reconcile
+from standalone.templatetags.console_display import care_definition_url, care_link
 from tests.test_standalone_activity import FACILITY as ACTIVITY_FACILITY
 from tests.test_standalone_activity import SetupActivities
 
@@ -346,7 +347,14 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
         kft.save(update_fields=["assays"])
         page = self.page(3)
         self.assertEqual(page.context["received_unmatched"], ["CREA"])
-        self.assertEqual(page.context["matched_unreceived"], ["AST"])
+        [unreceived] = page.context["matched_unreceived"]
+        self.assertEqual(unreceived["code"], "AST")
+        [care] = unreceived["expects"]
+        self.assertEqual(
+            (care["activity"], care["title"], care["unit"], care["data_type"]),
+            ("KFT", "Creatinine", "mg/dL", "quantity"),
+        )
+        self.assertEqual(care["specimens"][0]["type"], "SER")
         Device.objects.filter(pk=self.device.pk).update(ignored_codes=["CREA"])
         self.assertEqual(self.page(3).context["received_unmatched"], [])
 
@@ -391,9 +399,18 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
                 "analytes": [{"code": "ALT", "unit": "U/L", "specimen": "SER"}],
             },
         )
-        missing = "CREA (mg/dL, SER) is matched in step 3 but no test sample carries it"
-        page = self.page(5)
+        missing = (
+            "CREA (mg/dL, SER) is matched in step 3 to CARE Creatinine, "
+            "but no test sample carries it"
+        )
+        with override_settings(CARE_WEB_URL="https://care.example"):
+            page = self.page(5)
         self.assertContains(page, missing)
+        self.assertContains(
+            page,
+            f'href="https://care.example/facility/{ACTIVITY_FACILITY}/settings/'
+            'observation_definitions/creatinine" target="_blank"',
+        )
         self.assertNotContains(page, "ALT (U/L")
         refused = self.browser.post(
             self.url,
@@ -415,6 +432,26 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
         self.assertEqual(self.send("TS-1").status_code, 400)
         self.assertEqual(Receipt.objects.count(), 1)
         self.remote.write_observations.assert_not_called()
+
+
+@override_settings(LABCONNECT_FACILITY_ID=FACILITY)
+class CareLinkTests(SimpleTestCase):
+    def test_links_use_the_full_slug_and_need_care_web_url(self):
+        with override_settings(CARE_WEB_URL="https://care.example/"):
+            self.assertEqual(
+                care_definition_url("activity", f"f-{FACILITY}-cbc test"),
+                f"https://care.example/facility/{FACILITY}/settings/"
+                f"activity_definitions/f-{FACILITY}-cbc%20test",
+            )
+            self.assertIn(
+                'target="_blank" rel="noopener noreferrer"',
+                care_link("specimen", "edta", "EDTA <blood>"),
+            )
+        with override_settings(CARE_WEB_URL=""):
+            self.assertEqual(care_definition_url("observation", "wbc"), "")
+            self.assertEqual(
+                str(care_link("observation", "wbc", "<b>WBC</b>")), "<b>WBC</b>"
+            )
 
 
 @override_settings(

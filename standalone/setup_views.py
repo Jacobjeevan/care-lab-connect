@@ -177,41 +177,52 @@ def commission(request, facility, pk):
 
 
 def go_live_blockers(device, level):
-    """Why this analyzer can't go live at this level, in words the operator can act on."""
+    """Why this analyzer can't go live at this level, in words the operator can act on.
+
+    Each blocker is {"text"}, plus "expects" (what CARE expects) for an untested match.
+    """
     bindings = list(activity_config.current_bindings(device))
     if not bindings:
-        return ["No CARE tests are saved yet: choose and save them in step 3."]
-    required = activity_config.required_by(b.assays for b in bindings)
-    blockers = [
-        f"{code} ({unit}, {specimen}) is matched in step 3 but no test sample "
-        "carries it: check a sample that has it in step 4, or set it to "
-        "Not from this machine in step 3."
-        for code, unit, specimen in sorted(
-            required - activity_config.tested_in(device.commissioning)
-        )
-    ]
-    if not required:
+        return [
+            {"text": "No CARE tests are saved yet: choose and save them in step 3."}
+        ]
+    expects = activity_config.expectations(bindings)
+    blockers = []
+    untested = set(expects) - activity_config.tested_in(device.commissioning)
+    for code, unit, specimen in sorted(untested):
+        care = expects[code, unit, specimen]
+        names = ", ".join(f"CARE {e.get('title', e['activity'])}" for e in care)
         blockers.append(
+            {
+                "text": f"{code} ({unit}, {specimen}) is matched in step 3 to "
+                f"{names}, but no test sample carries it: check a sample that has "
+                "it in step 4, or set it to Not from this machine in step 3.",
+                "expects": care,
+            }
+        )
+    texts = []
+    if not expects:
+        texts.append(
             "Every CARE test is set to Not from this machine: match at least one "
             "to an analyzer test in step 3."
         )
     if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
-        blockers.append(
+        texts.append(
             "Simulated activation requires the synthetic CARE demo environment."
         )
     evidence = get_profile(device.profile)["capabilities"]
     if any(evidence[c]["evidence"] == "draft" for c in device.capabilities):
-        blockers.append(
+        texts.append(
             "Complete software qualification for every selected direction before activation."
         )
     elif level == "bench_verified" and any(
         evidence[c]["evidence"] != "bench-verified" for c in device.capabilities
     ):
-        blockers.append(
+        texts.append(
             "This analyzer model hasn’t been checked on a real analyzer for the "
             "selected directions, so it can’t go live with a sign-off yet."
         )
-    return blockers
+    return blockers + [{"text": t} for t in texts]
 
 
 @operation("POST", "approve")
@@ -221,7 +232,7 @@ def activate(request, facility, pk):
     level = data["level"]
     blockers = go_live_blockers(device, level)
     if blockers:
-        raise ValidationError(blockers)
+        raise ValidationError([b["text"] for b in blockers])
     profile = get_profile(device.profile)
     if level == "bench_verified":
         signed = inputs.BenchEvidence(

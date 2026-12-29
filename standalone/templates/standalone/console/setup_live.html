@@ -6,7 +6,7 @@
 {% elif not permissions.approve %}<p class="muted">Going live requires an operator with approval permission.</p>
 {% else %}
   <p>Going live means this analyzer’s results go to CARE automatically, without anyone checking each one here.</p>
-  {% if live_blockers %}<div class="alert warning" role="alert"><strong>Fix these before going live</strong><ul>{% for b in live_blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if live_blockers %}<div class="alert warning" role="alert"><strong>Fix these before going live</strong><ul>{% for b in live_blockers %}<li>{{ b.text }}{% for e in b.expects %}<br>{% include "standalone/console/setup_expects.html" %}{% endfor %}</li>{% endfor %}</ul></div>{% endif %}
   {% if machine.capabilities and not unverified %}
     <form method="post" class="stack" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
       <fieldset class="stack"><legend>Sign-off</legend>

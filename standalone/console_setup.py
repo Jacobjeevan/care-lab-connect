@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from labconnect.protocol import get_profile
 
-from .activity_config import MANUAL, current_bindings, required_by, tested_in
+from .activity_config import MANUAL, current_bindings, expectations, tested_in
 from .console import ConsoleError
 from .models import Device
 from .operators import operator_identifier
@@ -445,18 +445,25 @@ def _facility_page(dashboard, api, params, catalog=True, step=None):
 def _results_context(device, step):
     """What recent results carry, against the tests matched in step 3."""
     results = recent_results(device)
-    required = required_by(b.assays for b in current_bindings(device))
+    expects = expectations(current_bindings(device))
+    required = set(expects)
     if step == 3:
         received = {code for r in results for code, _, _ in r["carried"]}
-        matched = {code for code, _, _ in required}
         return {
             "received_unmatched": sorted(
-                received - matched - set(device.ignored_codes)
+                received - {code for code, _, _ in required} - set(device.ignored_codes)
             ),
-            "matched_unreceived": sorted(matched - received),
+            "matched_unreceived": [
+                {"code": key[0], "expects": expects[key]}
+                for key in sorted(required)
+                if key[0] not in received
+            ],
         }
     missing = required - tested_in(device.commissioning)
     return {
+        "still_missing": [
+            {"key": key, "expects": expects[key]} for key in sorted(missing)
+        ],
         "test_receipts": [
             {
                 **r,
@@ -464,7 +471,7 @@ def _results_context(device, step):
                 "complete": bool(missing) and missing <= r["carried"],
             }
             for r in results
-        ]
+        ],
     }
 
 

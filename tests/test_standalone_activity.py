@@ -612,8 +612,22 @@ class SiteChoices(SetupActivities, APITestCase):
             "observations"
         ][1]
         self.assertEqual(row["status"], "conflict")
-        self.assertIn("CARE expects {ratio}; the machine sends", row["reason"])
+        self.assertIn(
+            "CARE AG ratio expects {ratio} on EDTA whole blood (EDTA); "
+            "the analyzer sends 10*3/uL",
+            row["reason"],
+        )
         self.assertIn("10*3/uL", row["reason"])
+        picked = self.selection(
+            self.panel,
+            overrides=[{"definition_id": ratio["id"], "source_code": "WBC"}],
+        )
+        row = self.preview(picked).json()["activities"][0]["observations"][1]
+        self.assertEqual(
+            row["reason"],
+            "CARE AG ratio expects {ratio} on EDTA whole blood (EDTA); analyzer WBC "
+            "sends 10*3/uL on EDTA. Change the unit in CARE, or choose Not from this machine.",
+        )
         sel = self.selection(
             self.panel,
             overrides=[{"definition_id": ratio["id"], "source_code": MANUAL}],
@@ -648,7 +662,12 @@ class SiteChoices(SetupActivities, APITestCase):
         preview = self.preview(sel).json()
         spec = preview["activities"][0]["specimens"][0]
         self.assertEqual((spec["choosable"], spec["machine"]), (True, []))
-        self.assertIn("reports nothing on that specimen", preview["blockers"][0])
+        # Both sides: what CARE expects, and what the analyzer sends for that test.
+        self.assertIn(
+            "CARE White cells expects 10*3/uL on EDTA whole blood (119297000); "
+            "analyzer WBC sends 10*3/uL on EDTA. Choose the analyzer specimen above",
+            preview["blockers"][0],
+        )
         self.assertEqual(preview["specimen_options"], ["EDTA"])
         sel["specimens"] = [{"care_code": "119297000", "specimen": "EDTA"}]
         preview = self.preview(sel).json()

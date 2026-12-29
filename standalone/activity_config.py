@@ -306,6 +306,7 @@ def _observation(
     source_system, code, _ = _coding(target.get("code"))
     unit_system, unit, _ = _coding(target.get("permitted_unit"))
     method = _coding(definition.get("method"))[1]
+    kind = target.get("permitted_data_type")
     row = {
         "id": did,
         "key": row_key(did, part),
@@ -315,6 +316,9 @@ def _observation(
         "system": source_system,
         "code": code,
         "unit": unit,
+        "unit_display": (target.get("permitted_unit") or {}).get("display", ""),
+        "data_type": kind,
+        "slug": definition["slug"],
         "method": method,
         "source_code": "",
         "status": "select",
@@ -323,7 +327,6 @@ def _observation(
     if override == MANUAL:
         row.update(status="manual", source_code=MANUAL)
         return row
-    kind = target.get("permitted_data_type")
     # Qualitative results (e.g. "MTB DETECTED") post as text, matched only to unitless assays.
     measured = kind == "quantity" and unit_system == "http://unitsofmeasure.org"
     qualitative = kind in {"string", "text"} and not unit
@@ -351,6 +354,7 @@ def _observation(
         if a["unit"] == unit and (not types or types == {a["specimen"]})
     ]
     row["choices"] = choices
+    codings = clinical_codes().get(device.profile, {})
     prior = {
         m.source_code
         for m in effective.values()
@@ -359,7 +363,6 @@ def _observation(
         and m.method == method
         and m.source_code in choices
     }
-    codings = clinical_codes().get(device.profile, {})
     matched = [
         key
         for key in choices
@@ -386,25 +389,57 @@ def _observation(
     if chosen and chosen in choices:
         row.update(source_code=chosen, status=status)
     elif not choices or override:
-        row.update(status="conflict", reason=_mismatch(unit, types, inventory))
+        # The analyzer test the operator picked, else the ones coded like the CARE test.
+        sent = [
+            a
+            for a in inventory
+            if a["code"] == override
+            or (
+                not override
+                and codings.get(a["code"]) == {"system": source_system, "code": code}
+            )
+        ]
+        row.update(
+            status="conflict",
+            reason=_mismatch(row["title"], unit, specimens, inventory, sent),
+        )
     else:
         row["reason"] = "Choose the machine assay for this CARE observation."
     return row
 
 
-def _mismatch(unit, types, inventory):
-    """Say which side differs, so the operator can tell a unit problem from a specimen one."""
-    wanted = f"CARE expects {unit or 'no unit'}"
+def _mismatch(title, unit, specimens, inventory, sent):
+    """Say both sides, so the operator can tell a unit problem from a specimen one."""
+    places = " or ".join(f"{s['title']} ({s['type']})" for s in specimens)
+    wanted = f"CARE {title} expects {unit or 'no unit'}" + (
+        f" on {places}" if places else ""
+    )
+    if sent:
+        return (
+            wanted
+            + "; "
+            + "; ".join(
+                f"analyzer {a['code']} sends {a['unit'] or 'no unit'} on {a['specimen']}"
+                for a in sent[:3]
+            )
+            + (
+                ". Choose the analyzer specimen above"
+                if any(a["unit"] == unit for a in sent)
+                else ". Change the unit in CARE"
+            )
+            + ", or choose Not from this machine."
+        )
+    types = {s["type"] for s in specimens}
     on_specimen = [a for a in inventory if not types or types == {a["specimen"]}]
     if not on_specimen:
         return (
             wanted
-            + ", but the machine reports nothing on that specimen. Choose the machine specimen above."
+            + ", but the analyzer reports nothing on that specimen. Choose the analyzer specimen above."
         )
     units = sorted({a["unit"] for a in on_specimen})
     return (
         wanted
-        + f"; the machine sends {', '.join(units[:6])}."
+        + f"; the analyzer sends {', '.join(units[:6])} on {', '.join(sorted(types))}."
         + " Change the unit in CARE, or choose Not from this machine."
     )
 
@@ -588,6 +623,20 @@ def _mapping_ids(device, user, row, assay, effective):
     return ids
 
 
+def expectations(bindings):
+    """What CARE expects for each (analyzer test, unit, specimen) the saved tests read."""
+    found: dict[tuple, list] = {}
+    for b in bindings:
+        for v in b.assays.values():
+            if not v.get("manual"):
+                found.setdefault(
+                    (v["source_code"], v["unit"], v["specimen"]), []
+                ).append(
+                    {"activity": b.title, "activity_slug": b.slug, **v.get("care", {})}
+                )
+    return found
+
+
 def required_by(groups):
     """Each (analyzer test, unit, specimen) the saved CARE tests read from the machine."""
     return {
@@ -644,6 +693,17 @@ def approve(device, data, user):
                 "method": row["method"],
                 "specimen": assay["specimen"],
                 "mapping_ids": _mapping_ids(device, user, row, assay, effective),
+                # Shown in Facility setup next to the analyzer test; no CARE call needed later.
+                "care": {
+                    **{
+                        k: row[k]
+                        for k in ("title", "slug", "unit", "unit_display", "data_type")
+                    },
+                    "specimens": [
+                        {k: s[k] for k in ("title", "slug", "type")}
+                        for s in panel["specimens"]
+                    ],
+                },
                 **({"component": row["component"]} if row["component"] else {}),
             }
         old = previous.pop(pid, None)
