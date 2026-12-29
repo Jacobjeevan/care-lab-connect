@@ -22,6 +22,7 @@ from .models import (
     care_specimens,
     recent_results,
 )
+from .result_types import describe, matches, unsupported
 from .services import Conflict, audit
 
 
@@ -353,7 +354,7 @@ def _observation(
     target = component or definition
     part = component_code(component)
     source_system, code, _ = _coding(target.get("code"))
-    unit_system, unit, _ = _coding(target.get("permitted_unit"))
+    unit = _coding(target.get("permitted_unit"))[1]
     method = _coding(definition.get("method"))[1]
     kind = target.get("permitted_data_type")
     row = {
@@ -376,18 +377,15 @@ def _observation(
     if override == MANUAL:
         row.update(status="manual", source_code=MANUAL)
         return row
-    # Qualitative results (e.g. "MTB DETECTED") post as text, matched only to unitless assays.
-    measured = kind == "quantity" and unit_system == "http://unitsofmeasure.org"
-    qualitative = kind in {"string", "text"} and not unit
-    if (
-        (definition.get("facility") or {}).get("id") != str(device.gateway.facility_id)
-        or definition.get("status") != "active"
-        or not (measured or qualitative)
-    ):
+    if (definition.get("facility") or {}).get("id") != str(
+        device.gateway.facility_id
+    ) or definition.get("status") != "active":
         row.update(
-            status="conflict",
-            reason="An active facility definition is required: a quantity with a UCUM unit, or text with no unit.",
+            status="conflict", reason="An active facility definition is required."
         )
+        return row
+    if reason := unsupported(row["title"], target):
+        row.update(status="conflict", reason=reason)
         return row
     if part and {"push", "query"}.intersection(device.capabilities):
         # shortcut: component definitions are results-only, add order dispatch when a query/push analyzer needs them.
@@ -400,7 +398,7 @@ def _observation(
     choices = [
         a["code"]
         for a in inventory
-        if a["unit"] == unit and (not types or types == {a["specimen"]})
+        if matches(target, a["unit"]) and (not types or types == {a["specimen"]})
     ]
     row["choices"] = choices
     codings = clinical_codes().get(device.profile, {})
@@ -436,7 +434,12 @@ def _observation(
         )
         return row
     if chosen and chosen in choices:
-        row.update(source_code=chosen, status=status)
+        unit_sent = next(a["unit"] for a in inventory if a["code"] == chosen)
+        row.update(
+            source_code=chosen,
+            status=status,
+            reason=describe(row["title"], target, chosen, unit_sent),
+        )
     elif not choices or override:
         coded = {
             key

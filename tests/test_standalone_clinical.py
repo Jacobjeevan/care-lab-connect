@@ -1109,7 +1109,7 @@ class QualitativeValues(SimpleTestCase):
         served = qualitative_profile()
         served.start()
         self.addCleanup(served.stop)
-        text = {"permitted_data_type": "string"}
+        text = {"title": "MTB", "permitted_data_type": "string"}
         self.assertEqual(
             _value(self.row("MTB DETECTED MEDIUM"), text),
             {"value": "MTB DETECTED MEDIUM"},
@@ -1118,4 +1118,90 @@ class QualitativeValues(SimpleTestCase):
         with self.assertRaises(NeedsReview):
             _value(self.row("ERROR", "A"), text)
         with self.assertRaises(NeedsReview):
-            _value(self.row("MTB DETECTED"), {"permitted_data_type": "quantity"})
+            _value(
+                self.row("MTB DETECTED"),
+                {"title": "MTB", "permitted_data_type": "quantity"},
+            )
+
+
+class ResultTypeTable(SimpleTestCase):
+    """One case per row of the analyzer value × CARE data type table that posts or holds."""
+
+    def test_table(self):
+        from standalone.result_types import post_value
+
+        def care(kind, unit=""):
+            return {
+                "permitted_data_type": kind,
+                **({"permitted_unit": {"code": unit}} if unit else {}),
+            }
+
+        def sent(typ, value, unit="", comparator=""):
+            return dict(value_type=typ, value=value, unit=unit, comparator=comparator)
+
+        number = "CARE T is a number; "
+        cases = [
+            (
+                care("quantity", "g/dL"),
+                sent("numeric", "13.2", "g/dL"),
+                {"value": "13.2", "unit": {"code": "g/dL"}},
+            ),
+            (care("decimal"), sent("numeric", "1.04"), {"value": "1.04"}),
+            (care("integer"), sent("numeric", "12"), {"value": "12"}),
+            (
+                care("integer"),
+                sent("numeric", "12.5"),
+                "CARE T expects a whole number.",
+            ),
+            (
+                care("quantity", "g/dL"),
+                sent("numeric", "13", "g/L"),
+                "The analyzer unit and the approved CARE unit differ. Review the test match.",
+            ),
+            (
+                care("decimal"),
+                sent("numeric", "13", "g/L"),
+                "The analyzer unit and the approved CARE unit differ. Review the test match.",
+            ),
+            (
+                care("string"),
+                sent("numeric", "0.05", "ng/mL", "<"),
+                {"value": "<0.05 ng/mL"},
+            ),
+            (
+                care("text", "ng/mL"),
+                sent("numeric", "1000", "ng/mL", ">"),
+                {"value": ">1000"},
+            ),
+            (
+                care("quantity", "ng/mL"),
+                sent("numeric", "0.05", "ng/mL", "<"),
+                number + "a '<'/'>' limit needs a text observation or manual entry.",
+            ),
+            (care("text"), sent("numeric", "5.2", "mg/dL"), {"value": "5.2 mg/dL"}),
+            (care("text", "mg/dL"), sent("numeric", "5.2", "mg/dL"), {"value": "5.2"}),
+            (care("string"), sent("text", "1:80"), {"value": "1:80"}),
+            (care("text"), sent("coded", "REACTIVE"), {"value": "REACTIVE"}),
+            (
+                care("integer"),
+                sent("text", "POSITIVE"),
+                number
+                + "the analyzer sent text. Use a text observation or enter it manually.",
+            ),
+            (
+                care("string"),
+                sent("missing", ""),
+                "The analyzer sent no value. Check it before posting to CARE.",
+            ),
+        ] + [
+            (
+                care(kind),
+                sent("text", "POSITIVE"),
+                f"CARE T is {kind}; analyzer results post only to number or text observations.",
+            )
+            for kind in ("boolean", "choice", "date", "dateTime", "time", "structured")
+        ]
+        for target, source, expected in cases:
+            with self.subTest(target=target, source=source):
+                value, reason = post_value("T", target, source)
+                self.assertEqual(value or reason, expected)

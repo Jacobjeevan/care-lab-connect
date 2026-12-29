@@ -36,6 +36,7 @@ from .care_api import (
 )
 from .clinical_models import BenchRoute, ScanCursor, SourceAnalyte, TubeAlias, TubeLink
 from .models import Assignment, Attempt, Device, Issue, Mapping
+from .result_types import matches
 from .services import active, expire_attempts, revise_assignment
 
 log = logging.getLogger(__name__)
@@ -320,24 +321,22 @@ def approvals(device, panel, definition, tube):
         for m in maps
         if m.direction == ("result" if device.mode == "results" else "order")
     ]
-    components = {
-        component_code(c): (c.get("permitted_unit") or {}).get("code", "")
-        for c in definition.get("component") or []
-    }
+    components = {component_code(c): c for c in definition.get("component") or []}
     if components:
         # One result mapping per component, each in its component's unit.
         if (
             device.mode != "results"
             or sorted(m.component_code for m in result) != sorted(components)
-            or any(m.unit != components.get(m.component_code) for m in maps)
+            or any(
+                not matches(components.get(m.component_code, {}), m.unit) for m in maps
+            )
         ):
             return None
         order = result[:1]
-    approved_unit = (definition.get("permitted_unit") or {}).get("code", "")
     if (
         len(order) != 1
         or not result
-        or (not components and any(m.unit != approved_unit for m in maps))
+        or (not components and any(not matches(definition, m.unit) for m in maps))
     ):
         return None
     return {
