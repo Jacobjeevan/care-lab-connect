@@ -20,7 +20,7 @@
   "capabilities": {
     "results": {
       "supported": true,
-      "evidence": "draft"
+      "evidence": "bench-verified"
     },
     "query": {
       "supported": false,
