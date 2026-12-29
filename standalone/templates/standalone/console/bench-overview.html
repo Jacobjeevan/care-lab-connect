@@ -36,7 +36,7 @@
         <td data-label="Verified"><div>{% if d.paused %}<span class="badge warning">Paused</span>{% else %}<span class="badge {{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% endif %}</div></td>
         <td data-label="Connection"><div>{{ d.connected|yesno:"Last reported connected,Last reported disconnected,Analyzer status not reported" }}<small>Lab PC last seen · {{ d.gateway_seen|display_time }}</small><small>Last analyzer message · {{ d.telemetry.last_message_at|display_time }}</small>
           {% if d.telemetry.last_error %}<small>{{ d.telemetry.last_error|status_label }}</small>{% endif %}</div></td>
-        <td data-label="Last result received">{{ d.last_receipt|display_time }}</td><td data-label="Waiting">{{ d.queue_depth }}</td>
+        <td data-label="Last result received"><div>{{ d.last_receipt|display_time }}{% if d.silent_minutes is not None %}<span class="badge warning">No results for {{ d.silent_minutes }} min</span><small>Check the middleware is open.</small>{% endif %}</div></td><td data-label="Waiting">{{ d.queue_depth }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>{% else %}<p class="empty">No analyzers have been assigned to this facility.</p>{% endif %}
   </section>

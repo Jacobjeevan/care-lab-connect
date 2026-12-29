@@ -3,6 +3,7 @@
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
@@ -26,6 +27,33 @@ def active(device):
     return (
         device.status in {"simulated", "bench_verified"} and not device.effective_paused
     )
+
+
+def silent_minutes(device, last_receipt, now=None):
+    """Minutes an active analyzer has sent no result, when that silence needs a look."""
+    now = now or timezone.now()
+    limit = timedelta(minutes=settings.LABCONNECT_SILENCE_MINUTES)
+    if not active(device) or (last_receipt and now - last_receipt < limit):
+        return None
+    if {"push", "query"}.intersection(device.capabilities):
+        # Only work that has waited a full window counts, so a new tube after a quiet night does not alarm.
+        waiting = Assignment.objects.filter(
+            device=device,
+            status__in={"available", "claimed", "transmitting", "sent"},
+            created_at__lte=now - limit,
+        )
+        if not waiting.exists():
+            return None
+    else:
+        hours = settings.LABCONNECT_LAB_HOURS
+        if not hours:
+            return None
+        start, end = hours
+        if not (
+            start <= now.hour < end if start <= end else not end <= now.hour < start
+        ):
+            return None
+    return int((now - (last_receipt or device.created_at)).total_seconds() // 60)
 
 
 def work_rows(item):

@@ -59,10 +59,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
 ## Status icon
 
-A coloured dot by the clock (it may be under the **^** arrow) shows whether Lab Connect is running. It starts when anyone signs in. Hover over it for the reason:
+The CARE logo by the clock (it may be under the **^** arrow) shows whether Lab Connect is running, by the coloured dot on it. It starts when anyone signs in. Hover over it for the reason and how many samples are held in Clinical review:
 
-- **Green**: the gateway service and the console are running.
-- **Amber**: running, but something needs attention: samples held in Clinical review, CARE could not be reached, or the worker is not running.
+- **Green**: the gateway service, the console and the worker are running and CARE can be reached. Held samples alone do not change the colour.
+- **Amber**: something needs attention: the worker is not running, CARE could not be reached, or an analyzer has sent no results for 30 minutes (check the middleware is open). For an analyzer that takes a worklist this needs collected work waiting for it. For a results-only analyzer it applies only during lab hours, 08:30–17:30 IST by default. To change the hours, set `LABCONNECT_LAB_HOURS` in the private environment file to two UTC hours, for example `LABCONNECT_LAB_HOURS=2,14`; set it to `off` to turn this warning off for results-only analyzers. `LABCONNECT_SILENCE_MINUTES` changes the 30 minutes. Restart Lab Connect after changing either.
 - **Red**: the gateway service is stopped or the console is not answering.
 
 Right-click it for **Open console** or **Quit**. It only reports; it never starts or stops anything.
