@@ -6,6 +6,7 @@
 {% elif not permissions.approve %}<p class="muted">Going live requires an operator with approval permission.</p>
 {% else %}
   <p>Going live means this analyzer’s results go to CARE automatically, without anyone checking each one here.</p>
+  {% if live_blockers %}<div class="alert warning" role="alert"><strong>Fix these before going live</strong><ul>{% for b in live_blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
   {% if machine.capabilities and not unverified %}
     <form method="post" class="stack" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="bench_verified">
       <fieldset class="stack"><legend>Sign-off</legend>
@@ -22,11 +23,11 @@
         <label class="field">Signed sign-off sheet (photo or PDF)<input type="file" name="signoff" accept="image/*,application/pdf" required></label>
         <label><input type="checkbox" name="attest" value="yes" required> I checked the test results against the analyzer printout and signed off this analyzer.</label>
       </fieldset>
-      <div><button class="btn" name="action" value="activate">Go live</button></div>
+      <div><button class="btn" name="action" value="activate"{% if live_blockers %} disabled{% endif %}>Go live</button></div>
     </form>
-  {% elif not dashboard.demo %}<p class="alert warning">The {{ machine_profile.model }} hasn’t been checked on a real analyzer yet, so this analyzer can’t go live.</p>{% endif %}
+  {% endif %}
   {% if dashboard.demo %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="level" value="simulated">
-    <span class="muted">Demo data: no sign-off sheet needed.</span><button class="btn{% if machine.capabilities and not unverified %} btn-secondary{% endif %}" name="action" value="activate">Go live (demo)</button>
+    <span class="muted">Demo data: no sign-off sheet needed.</span><button class="btn{% if machine.capabilities and not unverified %} btn-secondary{% endif %}" name="action" value="activate"{% if live_blockers %} disabled{% endif %}>Go live (demo)</button>
   </form>{% endif %}
 {% endif %}
 {% if permissions.manage and machine.status != "draft" %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}"><input type="hidden" name="paused" value="{% if machine.source_paused %}no{% else %}yes{% endif %}">

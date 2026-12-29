@@ -30,6 +30,10 @@
       <div class="alert"><strong>Remove all tests from this analyzer</strong><p>Saving with no tests stops its results going to CARE automatically.</p>
       <label><input type="checkbox" name="confirm_release" value="yes" required> Remove all tests and stop sending this analyzer’s results to CARE automatically</label></div>
     {% endfor %}
+    {% if ignore_tests %}<fieldset class="stack"><legend>Analyzer tests not matched to CARE</legend>
+      <p class="muted">The analyzer sends these, but no CARE test above uses them. Match them above, or tick the ones CARE never needs: they are kept as analyzer records instead of waiting in Clinical review.</p>
+      <div class="row">{% for t in ignore_tests %}<label><input type="checkbox" name="ignore" value="{{ t.code }}"{% if t.ignored %} checked{% endif %}> Ignore <strong>{{ t.code }}</strong></label>{% endfor %}</div>
+    </fieldset>{% endif %}
     {% if plan.blockers %}<div class="alert" role="alert"><strong>Fix these before saving</strong><ul>{% for item in plan.blockers %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
     <div class="row">
       {% if not revoked %}<button class="btn btn-secondary" name="action" value="edit-selection" formnovalidate>Choose different tests</button>{% endif %}

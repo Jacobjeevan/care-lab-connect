@@ -18,7 +18,7 @@ from . import activity_config, clinical, services
 from .care_api import scope_ids, uuid_text
 from .dashboard_views import commissioning_view, device_data
 from .http import audit_device, digest, locked_device, operation, validated
-from .models import Device, Gateway, OrderScope, ProfileHold, Receipt
+from .models import Device, Gateway, OrderScope, ProfileHold, Receipt, parse_for
 from .operators import operator_identifier, tenant
 
 
@@ -98,18 +98,48 @@ def register_device(request, facility):
     return Response(device_data(device))
 
 
+def readable(device, receipt):
+    """The parsed result, or None if this analyzer's profile can't read it."""
+    try:
+        return parse_for(device, device.profile, bytes(receipt.wire))
+    except ProtocolError:
+        return None
+
+
+def recent_results(device):
+    """Readable results from the last 14 days, newest first, with what each carries."""
+    since = timezone.now() - timedelta(days=14)
+    rows = []
+    # shortcut: parses at most 50 messages per page view; store parsed codes if that gets slow.
+    for receipt in Receipt.objects.filter(
+        device=device, profile=device.profile, received_at__gte=since
+    ).order_by("-received_at")[:50]:
+        preview = readable(device, receipt)
+        if preview:
+            rows.append(
+                {
+                    "id": receipt.id,
+                    "received_at": receipt.received_at,
+                    "accession": preview["accession"],
+                    "carried": {
+                        (a["code"], a["unit"], preview["specimen_type"])
+                        for a in preview["analytes"]
+                    },
+                }
+            )
+    return rows
+
+
 @operation("POST", "review")
 def commission(request, facility, pk):
     device = locked_device(facility, pk)
     data = validated(inputs.CommissionInput, request)
     receipt = get_object_or_404(
-        Receipt,
-        device=device,
-        profile=device.profile,
-        pk=data["receipt_id"],
-        status="commissioning",
+        Receipt, device=device, profile=device.profile, pk=data["receipt_id"]
     )
-    preview = receipt.metadata["preview"]
+    preview = readable(device, receipt)
+    if not preview:
+        raise ValidationError("This analyzer’s settings can’t read that result.")
     if not data["connection_ok"] or preview["accession"] != data["barcode"]:
         raise ValidationError(
             "Use the scanned barcode from the test receipt and confirm the connection."
@@ -146,40 +176,54 @@ def commission(request, facility, pk):
     return Response(commissioning_view(device))
 
 
+def go_live_blockers(device, level):
+    """Why this analyzer can't go live at this level, in words the operator can act on."""
+    bindings = list(activity_config.current_bindings(device))
+    if not bindings:
+        return ["No CARE tests are saved yet: choose and save them in step 3."]
+    required = activity_config.required_by(b.assays for b in bindings)
+    blockers = [
+        f"{code} ({unit}, {specimen}) is matched in step 3 but no test sample "
+        "carries it: check a sample that has it in step 4, or set it to "
+        "Not from this machine in step 3."
+        for code, unit, specimen in sorted(
+            required - activity_config.tested_in(device.commissioning)
+        )
+    ]
+    if not required:
+        blockers.append(
+            "Every CARE test is set to Not from this machine: match at least one "
+            "to an analyzer test in step 3."
+        )
+    if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
+        blockers.append(
+            "Simulated activation requires the synthetic CARE demo environment."
+        )
+    evidence = get_profile(device.profile)["capabilities"]
+    if any(evidence[c]["evidence"] == "draft" for c in device.capabilities):
+        blockers.append(
+            "Complete software qualification for every selected direction before activation."
+        )
+    elif level == "bench_verified" and any(
+        evidence[c]["evidence"] != "bench-verified" for c in device.capabilities
+    ):
+        blockers.append(
+            "This analyzer model hasn’t been checked on a real analyzer for the "
+            "selected directions, so it can’t go live with a sign-off yet."
+        )
+    return blockers
+
+
 @operation("POST", "approve")
 def activate(request, facility, pk):
     device = locked_device(facility, pk)
     data = validated(inputs.ActivateInput, request)
     level = data["level"]
-    verified = commissioning_view(device)
-    bindings = list(activity_config.current_bindings(device))
-    if not bindings:
-        raise ValidationError(
-            "Select this machine’s CARE activities and approve their assays before activation."
-        )
-    if not activity_config.covered_by_test(verified, (b.assays for b in bindings)):
-        raise ValidationError(
-            "Record a test receipt that includes the selected assays, units and specimen."
-        )
-    if level == "simulated" and not getattr(settings, "LABCONNECT_DEMO", False):
-        raise ValidationError(
-            "Simulated activation requires the synthetic CARE demo environment."
-        )
+    blockers = go_live_blockers(device, level)
+    if blockers:
+        raise ValidationError(blockers)
     profile = get_profile(device.profile)
-    if any(
-        profile["capabilities"][c]["evidence"] == "draft" for c in device.capabilities
-    ):
-        raise ValidationError(
-            "Complete software qualification for every selected direction before activation."
-        )
     if level == "bench_verified":
-        if any(
-            profile["capabilities"][c]["evidence"] != "bench-verified"
-            for c in device.capabilities
-        ):
-            raise ValidationError(
-                "This profile has no bench qualification for the selected directions."
-            )
         signed = inputs.BenchEvidence(
             data=data.get("evidence", {}),
             context={

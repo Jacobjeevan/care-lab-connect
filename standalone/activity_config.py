@@ -588,18 +588,26 @@ def _mapping_ids(device, user, row, assay, effective):
     return ids
 
 
-def covered_by_test(commissioning, groups):
-    tested = {
-        (a["code"], a["unit"], a.get("specimen", commissioning.get("specimen_type")))
-        for a in commissioning.get("analytes", [])
-    }
-    required = {
+def required_by(groups):
+    """Each (analyzer test, unit, specimen) the saved CARE tests read from the machine."""
+    return {
         (v["source_code"], v["unit"], v["specimen"])
         for group in groups
         for v in group.values()
         if not v.get("manual")
     }
-    return bool(required) and required <= tested
+
+
+def tested_in(commissioning):
+    return {
+        (a["code"], a["unit"], a.get("specimen", commissioning.get("specimen_type")))
+        for a in commissioning.get("analytes", [])
+    }
+
+
+def covered_by_test(commissioning, groups):
+    required = required_by(groups)
+    return bool(required) and required <= tested_in(commissioning)
 
 
 def approve(device, data, user):

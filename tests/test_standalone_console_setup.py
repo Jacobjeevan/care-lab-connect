@@ -1,6 +1,7 @@
 """Scoped and replay-safe mapping/release confirmations through the real HTML forms."""
 
 import os
+from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -157,6 +158,9 @@ class ComponentSetupFormTests(SetupActivities, APITestCase):
         names = [f"assay_{diff['id']}|{code}" for code, *_ in self.PARTS]
         for name in names:
             self.assertContains(review, f'name="{name}"')
+        # Matching and ignoring happen on one screen, saved by one button.
+        self.assertContains(review, 'name="ignore" value="MCV"')
+        self.assertNotContains(review, 'name="ignore" value="WBC"')
         self.assertContains(review, "Differential count — Mid cells %")
         choices = {
             name: assay
@@ -167,26 +171,27 @@ class ComponentSetupFormTests(SetupActivities, APITestCase):
             review_state=review.context["review_state"],
             **{f"assay_{self.wbc['id']}": "WBC"},
             **choices,
+            ignore=["MCV", "HCT"],
         )
         self.assertEqual(saved.status_code, 303)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.ignored_codes, ["HCT", "MCV"])
         self.assertEqual(
             Mapping.objects.filter(definition_id=diff["id"]).count(), len(self.PARTS)
         )
         page = browser.get(self.url)
-        self.assertContains(page, 'name="ignore" value="MCV"')
-        self.assertNotContains(page, 'name="ignore" value="WBC"')
-        ignored = post(action="save-ignored", ignore=["MCV", "HCT"])
-        self.assertEqual(ignored.status_code, 303)
-        self.device.refresh_from_db()
-        self.assertEqual(self.device.ignored_codes, ["HCT", "MCV"])
-        self.assertContains(browser.get(self.url), 'name="ignore" value="MCV" checked')
+        self.assertNotContains(page, "Save ignored tests")
+        self.assertNotContains(page, "Keep the saved tests")
+        self.assertContains(page, "Next step")
+        again = post(action="review-requirements", revision="1", activity=option)
+        self.assertContains(again, 'name="ignore" value="MCV" checked')
 
 
 @override_settings(
     LABCONNECT_TENANT="configuration", LABCONNECT_FACILITY_ID=ACTIVITY_FACILITY
 )
 class TestCopyTests(SetupActivities, APITransactionTestCase):
-    """A stored AutoChem message replayed, de-identified, to a CARE test sample."""
+    """Set-up steps 3–5 and test copies, from a stored AutoChem message."""
 
     SAMPLE = "TS-90001"
     # Synthetic set-up message: made-up patient, LFT (ALT) and KFT (CREA) in one run.
@@ -314,6 +319,96 @@ class TestCopyTests(SetupActivities, APITransactionTestCase):
                     "metadata": {"test_copy": True},
                 },
             )
+
+    def page(self, step):
+        self.remote.locations.return_value = []
+        return self.browser.get(self.url.replace("step=4", f"step={step}"))
+
+    def receipt(self, status, days=0):
+        item = Receipt.objects.create(
+            device=self.device,
+            profile=self.device.profile,
+            edge_id=uuid4(),
+            wire=self.ORIGINAL,
+            digest=uuid4().hex,
+            captured_at=timezone.now(),
+            status=status,
+        )
+        Receipt.objects.filter(pk=item.pk).update(
+            received_at=timezone.now() - timedelta(days=days)
+        )
+        return item
+
+    def test_step3_lists_unmatched_results_and_unreceived_tests(self):
+        kft = ActivityBinding.objects.get(device=self.device, slug="kft")
+        key = next(iter(kft.assays))
+        kft.assays = {key: {**kft.assays[key], "source_code": "AST"}}
+        kft.save(update_fields=["assays"])
+        page = self.page(3)
+        self.assertEqual(page.context["received_unmatched"], ["CREA"])
+        self.assertEqual(page.context["matched_unreceived"], ["AST"])
+        Device.objects.filter(pk=self.device.pk).update(ignored_codes=["CREA"])
+        self.assertEqual(self.page(3).context["received_unmatched"], [])
+
+    def test_step4_offers_any_recent_result_and_checks_it(self):
+        Device.objects.filter(pk=self.device.pk).update(status="draft")
+        live = self.receipt("processed")
+        old = self.receipt("processed", days=15)
+        page = self.page(4)
+        offered = [r["id"] for r in page.context["test_receipts"]]
+        self.assertEqual(offered, [live.pk, self.source.pk])
+        self.assertNotIn(old.pk, offered)
+        self.assertContains(page, "ALT, CREA · has every test still missing")
+        checked = self.browser.post(
+            self.url,
+            {
+                "action": "inspect-receipt",
+                "machine": str(self.device.pk),
+                "receipt_id": str(live.pk),
+                "barcode": "AC4471",
+                "connection_ok": "yes",
+                "csrfmiddlewaretoken": self.browser.cookies[
+                    settings.CSRF_COOKIE_NAME
+                ].value,
+            },
+        )
+        self.assertEqual(checked.status_code, 303)
+        self.device.refresh_from_db()
+        self.assertEqual(
+            {a["code"] for a in self.device.commissioning["analytes"]}, {"ALT", "CREA"}
+        )
+        self.assertTrue(
+            Audit.objects.filter(action="commissioning_test", subject=live.pk).exists()
+        )
+        self.assertNotContains(self.page(4), "has every test still missing")
+
+    def test_step5_names_each_untested_match_before_the_form(self):
+        Device.objects.filter(pk=self.device.pk).update(
+            status="draft",
+            commissioning={
+                "connection_ok": True,
+                "specimen_type": "SER",
+                "analytes": [{"code": "ALT", "unit": "U/L", "specimen": "SER"}],
+            },
+        )
+        missing = "CREA (mg/dL, SER) is matched in step 3 but no test sample carries it"
+        page = self.page(5)
+        self.assertContains(page, missing)
+        self.assertNotContains(page, "ALT (U/L")
+        refused = self.browser.post(
+            self.url,
+            {
+                "action": "activate",
+                "level": "simulated",
+                "machine": str(self.device.pk),
+                "csrfmiddlewaretoken": self.browser.cookies[
+                    settings.CSRF_COOKIE_NAME
+                ].value,
+            },
+        )
+        self.assertContains(refused, missing, status_code=400)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.status, "draft")
 
     def test_unknown_sample_id_creates_nothing(self):
         self.assertEqual(self.send("NOT-IN-CARE").status_code, 400)

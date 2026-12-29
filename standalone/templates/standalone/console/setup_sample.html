@@ -8,7 +8,7 @@
   {% if test_receipts %}
     <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="machine" value="{{ machine.id }}">
       <div class="row">
-        <label class="field">Result received<select name="receipt_id" required>{% if test_receipts|length != 1 %}<option value="">Choose a result</option>{% endif %}{% for r in test_receipts %}<option value="{{ r.id }}">{{ r.received_at|display_time }} · sample {{ r.accession }}</option>{% endfor %}</select></label>
+        <div class="field"><label for="f-receipt">Result received</label><select id="f-receipt" name="receipt_id" required aria-describedby="f-receipt-hint">{% if test_receipts|length != 1 %}<option value="">Choose a result</option>{% endif %}{% for r in test_receipts %}<option value="{{ r.id }}">{{ r.received_at|display_time }} · sample {{ r.accession }} · {% if r.covers %}{{ r.covers|join:", " }}{% else %}no matched tests{% endif %}{% if r.complete %} · has every test still missing{% endif %}</option>{% endfor %}</select><small class="muted" id="f-receipt-hint">Results from the last 14 days, with the matched tests each one has.</small></div>
         <div class="field"><label for="f-barcode">Sample barcode</label><input id="f-barcode" name="barcode" autocomplete="off" maxlength="180" required aria-describedby="f-barcode-hint"><small class="muted" id="f-barcode-hint">Scan or type the barcode on the tube you ran.</small></div>
       </div>
       <label><input type="checkbox" name="connection_ok" value="yes" required> I ran this sample on {{ machine.name }}, and it is connected to this lab PC.</label>
