@@ -18,7 +18,7 @@ LABCONNECT_SILENCE_MINUTES = Env().int("LABCONNECT_SILENCE_MINUTES", default=30)
 
 
 def lab_hours(value):
-    """Two UTC hours (start,end) when results-only analyzers are expected to send results."""
+    """Two local hours (start,end) when results-only analyzers are expected to send results."""
     if value.strip().lower() in {"", "off"}:
         return None
     try:
@@ -26,13 +26,12 @@ def lab_hours(value):
         assert len(hours) == 2
     except (ValueError, AssertionError):
         raise ImproperlyConfigured(
-            "Set LABCONNECT_LAB_HOURS to two UTC hours, for example 3,12, or off."
+            "Set LABCONNECT_LAB_HOURS to two local hours, for example 8,18, or off."
         ) from None
     return hours
 
 
-# 3,12 UTC is 08:30-17:30 IST.
-LABCONNECT_LAB_HOURS = lab_hours(os.getenv("LABCONNECT_LAB_HOURS", "3,12"))
+LABCONNECT_LAB_HOURS = lab_hours(os.getenv("LABCONNECT_LAB_HOURS", "8,18"))
 CARE_WEB_URL = os.environ["CARE_WEB_URL"]
 DATABASES = {"default": Env.db_url_config(os.environ["LABCONNECT_DATABASE_URL"])}
 if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
